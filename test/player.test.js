@@ -70,8 +70,10 @@ describe("tocador embutido", () => {
     assert.equal(player.playerVars.playsinline, 1);
     assert.ok(quantosPlay(player) >= 1);
     assert.notEqual(tocarBtn.style.display, "block");
-    // O texto ainda não diz "Tocando": o vídeo não começou de verdade.
-    assert.match(tocandoAgora.innerText, /Procurando:.*garota de ipanema/);
+    // O texto ainda não diz "Tocando": o vídeo está carregando e o som
+    // ainda não foi confirmado (não há sinal de reprodução — nem estado 1,
+    // nem tempo andando).
+    assert.match(tocandoAgora.innerText, /Carregando/);
     assert.doesNotMatch(tocandoAgora.innerText, /Tocando:/);
     // O vídeo começa a tocar: aí sim o texto diz "Tocando".
     player.simularEstado(1);

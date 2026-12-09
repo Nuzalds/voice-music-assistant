@@ -1,5 +1,6 @@
 // app.js
 import { calcular } from "./calcular.js";
+import { temRaizQuadrada, calcularRaizQuadrada } from "./raiz-quadrada.js";
 import { rotear, limparNomeMusica } from "./rotear.js";
 
 // Elementos do DOM
@@ -29,8 +30,8 @@ const esferaResposta = document.getElementById("esfera-resposta");
 // Esfera tecnológica: um campo de energia desenhado em canvas — partículas
 // em órbita, linhas de campo magnético e pulsos que se expandem. Nada de
 // aspecto material: é energia em movimento. Estados: parada, ouvindo,
-// pensando e respondendo. Cada estado muda a velocidade, o brilho e a
-// frequência dos pulsos.
+// pensando, respondendo e tocando (música tocando com som de verdade).
+// Cada estado muda a velocidade, o brilho e a frequência dos pulsos.
 // ---------------------------------------------------------------------------
 
 const ESFERA_ESTADOS = {
@@ -44,6 +45,10 @@ const ESFERA_ESTADOS = {
   ouvindo: { rotulo: "Ouvindo...", velocidade: 3.2, brilho: 1.4, pulsoMs: 240, matiz: 315, saturacao: 100, tamanhoParticula: 1.7, nucleo: ["255, 215, 245", "255, 45, 175", "150, 40, 255"] },
   pensando: { rotulo: "Pensando...", velocidade: 1.5, brilho: 0.85, pulsoMs: 550, matiz: 200, saturacao: 80, tamanhoParticula: 1, nucleo: ["190, 240, 255", "90, 200, 255", "60, 140, 255"] },
   respondendo: { rotulo: "Respondendo...", velocidade: 0.9, brilho: 0.8, pulsoMs: 900, matiz: 190, saturacao: 75, tamanhoParticula: 1, nucleo: ["190, 240, 255", "90, 200, 255", "60, 140, 255"] },
+  // "Tocando" é a música tocando COM SOM de verdade: mesma paleta calma
+  // dos outros estados azuis. A esfera nunca diz "Parada" com música
+  // tocando — o estado tem que refletir a realidade.
+  tocando: { rotulo: "Tocando...", velocidade: 0.7, brilho: 0.7, pulsoMs: 1200, matiz: 190, saturacao: 75, tamanhoParticula: 1, nucleo: ["190, 240, 255", "90, 200, 255", "60, 140, 255"] },
 };
 
 let estadoEsfera = "parada";
@@ -167,6 +172,10 @@ function desenharEsfera(tempo) {
 
 requestAnimationFrame(desenharEsfera);
 
+// Estado inicial da esfera: parada. O HTML já traz "Parada", mas o app
+// assume o estado explicitamente — sem depender do texto inicial do HTML.
+definirEstadoEsfera("parada");
+
 // ---------------------------------------------------------------------------
 // Microfone com transcrição ao vivo: o que você fala vai sendo escrito no
 // campo em tempo real (resultados intermediários) e, quando você termina de
@@ -208,7 +217,7 @@ if (SpeechRecognition) {
     ouvindo = false;
     micBtn.classList.remove("ouvindo");
     micBtn.innerText = "🎙️";
-    if (estadoEsfera === "ouvindo") definirEstadoEsfera("parada");
+    if (estadoEsfera === "ouvindo") definirEstadoEsfera(estadoEsferaRepouso());
     // Terminou de falar e tem texto transcrito: envia sozinho.
     if (estavaOuvindo && transcricaoFinal.trim()) {
       setTimeout(() => {
@@ -222,7 +231,7 @@ if (SpeechRecognition) {
     ouvindo = false;
     micBtn.classList.remove("ouvindo");
     micBtn.innerText = "🎙️";
-    if (estadoEsfera === "ouvindo") definirEstadoEsfera("parada");
+    if (estadoEsfera === "ouvindo") definirEstadoEsfera(estadoEsferaRepouso());
     if (event.error === "not-allowed") {
       output.innerText = "Permita o uso do microfone no navegador para falar com o assistente.";
     } else if (event.error === "no-speech") {
@@ -377,6 +386,10 @@ export const zazaTeste = {
   // API do YouTube carregar.
   tempoMaximoTocadorProntoMs: 8000,
   tempoMaximoApiYouTubeMs: 8000,
+  // Intervalo entre as tentativas de tirar o mudo e prazo máximo para o
+  // som voltar sozinho depois que o vídeo carrega.
+  intervaloConfirmarSomMs: 500,
+  tempoMaximoSomMs: 10000,
   falaAtiva: () => timeoutFala !== null || intervaloResumoVoz !== null,
 };
 
@@ -566,19 +579,43 @@ let aguardandoPronto = [];
 // e a espera pelo pronto podem chamar tocarVideo juntos).
 let idVideoCarregado = 0;
 
+let apiYouTubeScriptAnexado = false;
+
 function carregarApiYouTube() {
   if (window.YT && window.YT.Player) return Promise.resolve(true);
   if (apiYouTubePromise) return apiYouTubePromise;
   apiYouTubePromise = new Promise((resolve) => {
-    const tag = document.createElement("script");
-    tag.src = "https://www.youtube.com/iframe_api";
-    document.head.appendChild(tag);
+    if (!apiYouTubeScriptAnexado) {
+      apiYouTubeScriptAnexado = true;
+      const tag = document.createElement("script");
+      tag.src = "https://www.youtube.com/iframe_api";
+      document.head.appendChild(tag);
+    }
     window.onYouTubeIframeAPIReady = () => resolve(true);
     // Se a API não responder em 8s, desiste dela e usa o iframe simples.
     setTimeout(() => resolve(!!(window.YT && window.YT.Player)), zazaTeste.tempoMaximoApiYouTubeMs);
   });
   return apiYouTubePromise;
 }
+
+// Pré-carrega a API do YouTube ao abrir a página: sem isso, o tocador só
+// é criado depois da busca (fora do gesto), e o som pedido depois já não
+// está mais dentro do toque da usuária. Só anexa a tag do script — a
+// promessa (e o prazo) continua sendo criada na hora do pedido, para os
+// testes poderem encurtar o prazo sem o timer antigo ficar pendurado.
+function precarregarApiYouTube() {
+  if (apiYouTubeScriptAnexado) return;
+  apiYouTubeScriptAnexado = true;
+  try {
+    const tag = document.createElement("script");
+    tag.src = "https://www.youtube.com/iframe_api";
+    document.head.appendChild(tag);
+  } catch {
+    // Sem DOM pronto; a carga preguiçosa cobre na hora do pedido.
+  }
+}
+
+precarregarApiYouTube();
 
 // Autoplay: a música deve começar a tocar sozinha quando pedida, sem
 // apertar play. O navegador (principalmente o Safari do iPhone) só deixa
@@ -593,6 +630,152 @@ let tentativasAutoplay = 0;
 const MAX_TENTATIVAS_AUTOPLAY = 2;
 let idMusica = 0;
 let tocadorTocando = false;
+// Som confirmado: verdadeiro só depois de ver o vídeo tocando COM SOM
+// (estado 1, ou o tempo do vídeo andando — que é como o anúncio
+// pré-roll aparece). Sem ele, nada afirma que está tocando.
+let somConfirmado = false;
+// Último estado avisado pelo tocador (-1, 0, 1, 2, 3 ou 5).
+let ultimoEstadoPlayer = -1;
+// Tentativa de som: intervalo que pede o unMute de tempos em tempos e o
+// prazo máximo para o som voltar sozinho depois que o vídeo carrega.
+let intervaloSom = null;
+let tempoLimiteSom = null;
+let timeoutBotaoTocar = null;
+// A vigia do play pode se rearmar uma vez enquanto o som ainda está
+// sendo tentado, para não dizer que falhou antes da hora.
+let vigiaRearmada = false;
+
+// Estado de repouso da esfera: "tocando" enquanto a música toca com som,
+// "parada" no resto. Usado quando a assistente termina de responder ou
+// de ouvir, para a esfera não mentir que está parada com música tocando.
+function estadoEsferaRepouso() {
+  return somConfirmado && tocadorTocando ? "tocando" : "parada";
+}
+
+function limparVigiaSom() {
+  if (intervaloSom !== null) {
+    clearInterval(intervaloSom);
+    intervaloSom = null;
+  }
+  if (tempoLimiteSom !== null) {
+    clearTimeout(tempoLimiteSom);
+    tempoLimiteSom = null;
+  }
+  if (timeoutBotaoTocar !== null) {
+    clearTimeout(timeoutBotaoTocar);
+    timeoutBotaoTocar = null;
+  }
+}
+
+// Verdadeiro quando o vídeo está tocando COM SOM de verdade: não mudo e
+// com sinal de reprodução — estado 1, ou o tempo do vídeo andando.
+// Durante o anúncio pré-roll o tocador não avisa o estado 1 (teste real:
+// 35 s de anúncio sem estado 1), mas o tempo anda — é assim que se sabe
+// que há som e imagem de verdade, e não só um tocador carregado.
+function videoTocandoComSom() {
+  if (!tocadorYT || !tocadorPronto) return false;
+  try {
+    if (tocadorYT.isMuted?.()) return false;
+  } catch {
+    return false;
+  }
+  let estado;
+  try {
+    estado = tocadorYT.getPlayerState?.();
+  } catch {
+    estado = undefined;
+  }
+  if (estado === undefined || estado === null) estado = ultimoEstadoPlayer;
+  if (estado === 1) return true;
+  let tempo = 0;
+  try {
+    tempo = tocadorYT.getCurrentTime?.() || 0;
+  } catch {
+    tempo = 0;
+  }
+  return tempo > 0;
+}
+
+// Tenta o som e confirma se ele voltou: tira o mudo na hora e, se o vídeo
+// estiver tocando com som, o texto diz "Tocando:", a esfera mostra
+// "Tocando..." e o botão some. Se ainda estiver mudo, agenda novas
+// tentativas de tempos em tempos até o prazo máximo — o unMute NÃO pode
+// depender só do estado 1 (o anúncio pré-roll não avisa o estado 1) nem
+// de uma única chamada (fora do gesto, o navegador pode recusar a
+// primeira). Se o vídeo já estiver tocando (estado 1) e continuar mudo
+// depois da tentativa, o botão aparece em 300 ms — um toque nele é um
+// gesto e sempre funciona.
+function confirmarSom() {
+  if (!tocadorYT || !tocadorPronto || !musicaCarregada) return;
+  const minhaMusica = idMusica;
+  try {
+    if (tocadorYT.isMuted?.()) tocadorYT.unMute();
+  } catch {
+    // Sem unMute, o som fica mudo e o botão cobre.
+  }
+  if (videoTocandoComSom()) {
+    somConfirmado = true;
+    limparVigiaSom();
+    limparVigiaPlay();
+    definirStatusMusica(`Tocando: ${musicaAtual}`);
+    if (estadoEsfera === "parada" || estadoEsfera === "tocando") definirEstadoEsfera("tocando");
+    esconderBotaoTocar();
+    return;
+  }
+  if (ultimoEstadoPlayer === 1) agendarBotaoSeMudo();
+  if (intervaloSom !== null) return;
+  intervaloSom = setInterval(() => {
+    if (minhaMusica !== idMusica) {
+      limparVigiaSom();
+      return;
+    }
+    confirmarSom();
+  }, zazaTeste.intervaloConfirmarSomMs);
+  tempoLimiteSom = setTimeout(() => {
+    limparVigiaSom();
+    if (minhaMusica !== idMusica) return;
+    if (somConfirmado) return;
+    // Esgotou: o som não voltou sozinho — o botão cobre.
+    definirStatusMusica("A música não começou sozinha. Toque em Tocar para ouvir.");
+    mostrarBotaoTocar();
+  }, zazaTeste.tempoMaximoSomMs);
+}
+
+function agendarBotaoSeMudo() {
+  if (timeoutBotaoTocar !== null) clearTimeout(timeoutBotaoTocar);
+  const minhaMusica = idMusica;
+  timeoutBotaoTocar = setTimeout(() => {
+    timeoutBotaoTocar = null;
+    if (minhaMusica !== idMusica || somConfirmado) return;
+    try {
+      if (ultimoEstadoPlayer === 1 && tocadorYT?.isMuted?.()) mostrarBotaoTocar();
+    } catch {
+      // Sem leitura do mudo, o botão fica escondido até a vigia.
+    }
+  }, 300);
+}
+
+// Aquecimento dentro do gesto: o som só sai com certeza quando o play (ou
+// o unMute) acontece dentro do toque da usuária — e a busca no servidor
+// leva segundos, fora do gesto. Por isso, no clique em Enviar, o tocador
+// já é criado na hora (a API é pré-carregada ao abrir a página) e, se já
+// houver um vídeo carregado, ele volta a tocar COM SOM dentro do gesto.
+// Isso desbloqueia o áudio do tocador: os plays e os unMute de depois
+// (fora do gesto) têm muito mais chance de sair com som. Sem vídeo
+// carregado, o play não faz nada — o som fica para o unMute logo após o
+// carregamento (ver confirmarSom), que cai bem mais perto do gesto porque
+// a API já estava carregada e o tocador já estava criado.
+function aquecerAudioNoGesto() {
+  if (!tocadorYT && window.YT && window.YT.Player) criarTocador();
+  if (!tocadorYT || !tocadorPronto) return;
+  if (!musicaCarregada) return;
+  try {
+    tocadorYT.unMute();
+    tocadorYT.playVideo();
+  } catch {
+    // O tocador não aceitou o play no gesto; o botão "Tocar" cobre.
+  }
+}
 
 // Desbloqueia o áudio dentro do gesto da usuária (toque no microfone):
 // começa a tocar mudo o que já estiver carregado, para o som já estar
@@ -627,10 +810,12 @@ function limparVigiaPlay() {
   }
 }
 
-// Vigia do autoplay: se o vídeo não começar a tocar em alguns segundos,
-// o botão "Tocar" aparece sozinho com uma mensagem honesta. Antes o app
-// ficava parado e em silêncio, sem botão nenhum, porque nada avisava
-// que o play não tinha acontecido — o play era pedido e esquecido.
+// Vigia do autoplay: se o vídeo não começar a tocar com som em alguns
+// segundos, o botão "Tocar" aparece sozinho com uma mensagem honesta.
+// Antes o app ficava parado e em silêncio, sem botão nenhum, porque nada
+// avisava que o play não tinha acontecido — o play era pedido e esquecido.
+// Se o som ainda estiver sendo tentado, a vigia se rearma uma vez, para
+// não dizer que falhou antes da hora; depois disso, o botão aparece.
 function armarVigiaPlay() {
   limparVigiaPlay();
   const minhaMusica = idMusica;
@@ -638,6 +823,12 @@ function armarVigiaPlay() {
     timeoutVigiaPlay = null;
     if (minhaMusica !== idMusica) return;
     if (tocadorTocando) return;
+    if (somConfirmado) return;
+    if (intervaloSom !== null && !vigiaRearmada) {
+      vigiaRearmada = true;
+      armarVigiaPlay();
+      return;
+    }
     autoplayPendente = false;
     definirStatusMusica("A música não começou sozinha. Toque em Tocar para ouvir.");
     mostrarBotaoTocar();
@@ -660,68 +851,66 @@ function tentarTocar() {
 function pedirAutoplay() {
   autoplayPendente = true;
   tentativasAutoplay = 0;
+  vigiaRearmada = false;
   tentarTocar();
   armarVigiaPlay();
 }
 
 function aoMudarEstadoPlayer(evento) {
   const estado = evento?.data;
+  ultimoEstadoPlayer = estado;
   // Estados do YouTube: 0 = terminou, 1 = tocando, 2 = pausado,
-  // 5 = em espera (vídeo carregado, parado).
+  // 3 = carregando, 5 = em espera (vídeo carregado, parado). O estado 1
+  // pode nunca chegar durante o anúncio pré-roll — por isso o som é
+  // confirmado em TODA mudança de estado (ver confirmarSom), e não só
+  // no estado 1: o tempo do vídeo andando também prova que está tocando
+  // com som de verdade.
   if (estado === 1) {
     tocadorTocando = true;
-    limparVigiaPlay();
-    // Só agora a página pode dizer que está tocando: o vídeo começou
-    // de verdade.
-    definirStatusMusica(`Tocando: ${musicaAtual}`);
-    const eraAutoplay = autoplayPendente;
     autoplayPendente = false;
-    if (eraAutoplay) {
-      // O vídeo começou a tocar: devolve o som. Se o iPhone não deixar
-      // tirar o mudo, o botão "Tocar" aparece (um toque nele é um gesto
-      // e sempre funciona).
-      try {
-        tocadorYT.unMute();
-      } catch {
-        // Sem unMute, o som fica mudo e o botão cobre.
-      }
-      const minhaMusica = idMusica;
-      setTimeout(() => {
-        if (minhaMusica !== idMusica) return;
-        if (tocadorYT?.isMuted?.()) {
-          mostrarBotaoTocar();
-        } else {
-          esconderBotaoTocar();
-        }
-      }, 300);
-    } else {
-      esconderBotaoTocar();
-    }
+    limparVigiaPlay();
+    confirmarSom();
     return;
   }
   if (estado === 0) {
     tocadorTocando = false;
+    somConfirmado = false;
+    limparVigiaSom();
     definirStatusMusica("A música terminou.");
-    return;
-  }
-  if (!autoplayPendente) return;
-  if (estado === 5) {
-    // Vídeo carregado mas parado: pede o play de novo.
-    tentarTocar();
+    definirEstadoEsfera(estadoEsferaRepouso());
     return;
   }
   if (estado === 2) {
     tocadorTocando = false;
+    if (!autoplayPendente) {
+      // Pausado nos controles do tocador: não está mais tocando.
+      definirEstadoEsfera(estadoEsferaRepouso());
+      return;
+    }
     tentativasAutoplay += 1;
     if (tentativasAutoplay <= MAX_TENTATIVAS_AUTOPLAY) {
-      setTimeout(tentarTocar, 400);
+      setTimeout(() => {
+        tentarTocar();
+        confirmarSom();
+      }, 400);
     } else {
       autoplayPendente = false;
       limparVigiaPlay();
       definirStatusMusica("A música não começou sozinha. Toque em Tocar para ouvir.");
       mostrarBotaoTocar();
     }
+    return;
   }
+  if (estado === 5) {
+    // Vídeo carregado mas parado: pede o play de novo e tenta o som.
+    if (!autoplayPendente) return;
+    tentarTocar();
+    confirmarSom();
+    return;
+  }
+  // Outros estados (-1, 3): o vídeo está carregando ou em anúncio —
+  // o som é tentado aqui também, não só no estado 1.
+  if (autoplayPendente || musicaCarregada) confirmarSom();
 }
 
 // Erro do tocador (ex.: vídeo bloqueado pelo dono): nada toca, então o
@@ -730,6 +919,8 @@ function aoMudarEstadoPlayer(evento) {
 function aoErrarPlayer(evento) {
   console.error("Erro no tocador do YouTube:", evento?.data);
   autoplayPendente = false;
+  somConfirmado = false;
+  limparVigiaSom();
   limparVigiaPlay();
   definirStatusMusica("Não consegui tocar esse vídeo. Toque em Tocar para tentar de novo.");
   mostrarBotaoTocar();
@@ -761,6 +952,9 @@ tocarBtn.addEventListener("click", () => {
       tocadorYT?.unMute();
       tocadorYT?.playVideo();
       armarVigiaPlay();
+      // Um toque no botão é um gesto: o som volta na hora e o texto
+      // acompanha — mesmo sem vir outro estado do tocador.
+      confirmarSom();
     }
   } catch {
     mostrarBotaoTocar();
@@ -841,7 +1035,13 @@ function tocarVideo() {
     return;
   }
   musicaCarregada = true;
+  // O vídeo está carregando (pode ser um anúncio pré-roll antes da
+  // música): o texto diz isso, sem afirmar que está tocando. O som é
+  // pedido na hora — sem esperar o estado 1, que pode nunca chegar
+  // durante o anúncio — e tentado de novo até confirmar.
+  definirStatusMusica(`Carregando: ${musicaAtual}`);
   pedirAutoplay();
+  confirmarSom();
 }
 
 // Resolve a busca de música num videoId no servidor (rota /buscar).
@@ -897,6 +1097,8 @@ async function tocarNoApp(musica) {
   musicaCarregada = false;
   tocadorTocando = false;
   autoplayPendente = false;
+  somConfirmado = false;
+  limparVigiaSom();
   limparVigiaPlay();
   playerContainer.style.display = "block";
   definirStatusMusica(`Procurando: ${musica}`);
@@ -998,7 +1200,7 @@ async function perguntarEsfera(pergunta) {
     campo.value = "";
     definirEstadoEsfera("respondendo");
     falar(falavel || "Desculpe, não entendi a sua pergunta", () => {
-      if (minhaPergunta === idPergunta) definirEstadoEsfera("parada");
+      if (minhaPergunta === idPergunta) definirEstadoEsfera(estadoEsferaRepouso());
     });
   } finally {
     if (minhaPergunta === idPergunta) enviarBtn.disabled = false;
@@ -1020,13 +1222,20 @@ function enviar() {
     if (!musica) {
       falar("Qual música você quer ouvir?");
     } else {
+      // Dentro do gesto: aquece o áudio do tocador antes da busca, que
+      // leva segundos fora do gesto (ver aquecerAudioNoGesto).
+      aquecerAudioNoGesto();
       // A voz ("Tocando...") e o texto saem quando o vídeo é
       // encontrado; se não encontrar, a Zaza avisa e o botão Tocar
       // aparece — nada de afirmar que está tocando antes da hora.
       tocarNoApp(musica);
     }
   } else if (rota.tipo === "conta") {
-    const resultado = calcular(rota.texto);
+    // Com raiz quadrada, o módulo separado resolve ("raiz quadrada de 9
+    // + raiz quadrada de 16" -> 7); sem raiz, a calculadora normal.
+    const resultado = temRaizQuadrada(rota.texto)
+      ? calcularRaizQuadrada(rota.texto)
+      : calcular(rota.texto);
     falar(resultado);
     // O resultado saiu: o campo fica em branco (o placeholder volta).
     campo.value = "";
@@ -1047,10 +1256,12 @@ resetBtn.addEventListener("click", () => {
   pararFalaAgora();
   idPergunta++;
   if (controlePergunta) controlePergunta.abort();
+  limparVigiaSom();
   limparVigiaPlay();
   videoAtual = null;
   iframeEmbutido = false;
   autoplayPendente = false;
+  somConfirmado = false;
   tocadorTocando = false;
   output.innerText = "";
   campo.value = "";

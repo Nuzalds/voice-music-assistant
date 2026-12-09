@@ -7,7 +7,8 @@
 //   1. Música — o texto pede para tocar/ouvir uma música
 //      ("tocar ...", "ouvir ...", "música ...").
 //   2. Conta — o texto tem números e uma operação em palavras
-//      ("quanto é 5 mais 3") ou uma expressão com símbolos ("5 + 3").
+//      ("quanto é 5 mais 3"), uma expressão com símbolos ("5 + 3") ou
+//      uma raiz quadrada ("raiz quadrada de 9").
 //   3. Pergunta — todo o resto vai para a IA.
 
 export function rotear(texto) {
@@ -29,7 +30,7 @@ function ehMusica(texto) {
 function ehConta(texto) {
   if (!/\d/.test(texto)) return false;
   const palavraMatematica =
-    /\b(mais|somar|soma|menos|subtrair|subtração|subtracao|vezes|multiplicar|multiplicação|multiplicacao|dividir|divisão|divisao)\b/;
+    /\b(mais|somar|soma|menos|subtrair|subtração|subtracao|vezes|multiplicar|multiplicação|multiplicacao|dividir|divisão|divisao|raiz)\b/;
   const expressaoComSimbolos = /\d+\s*[+\-x×*\/÷]\s*\d+/;
   return palavraMatematica.test(texto) || expressaoComSimbolos.test(texto);
 }

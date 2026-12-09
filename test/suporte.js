@@ -64,6 +64,9 @@ export function montarStubs({ comYT = false, respostaIA = "resposta de teste", r
   // mute()/unMute()/isMuted() simulam o som do tocador; com
   // onReadyAutomatico: false, o onReady não dispara sozinho (o teste
   // dispara chamando players[0].opts.events.onReady()).
+  // getPlayerState()/getCurrentTime() devolvem o último estado simulado e
+  // o tempo do vídeo — o teste avança `tempoAtual` para simular o vídeo
+  // (ou o anúncio pré-roll) tocando sem o estado 1 chegar.
   const ytChamadas = { players: [] };
   if (comYT) {
     class PlayerFalso {
@@ -74,6 +77,8 @@ export function montarStubs({ comYT = false, respostaIA = "resposta de teste", r
         this.chamadas = [];
         this.muted = false;
         this.falharUnMute = false;
+        this.estadoAtual = -1;
+        this.tempoAtual = 0;
         ytChamadas.players.push(this);
         if (onReadyAutomatico) setTimeout(() => opts?.events?.onReady?.(), 0);
       }
@@ -99,7 +104,14 @@ export function montarStubs({ comYT = false, respostaIA = "resposta de teste", r
       isMuted() {
         return this.muted;
       }
+      getPlayerState() {
+        return this.estadoAtual;
+      }
+      getCurrentTime() {
+        return this.tempoAtual;
+      }
       simularEstado(estado) {
+        this.estadoAtual = estado;
         this.opts?.events?.onStateChange?.({ data: estado });
       }
       simularErro(codigo) {
@@ -114,7 +126,9 @@ export function montarStubs({ comYT = false, respostaIA = "resposta de teste", r
   globalThis.document = {
     getElementById: (id) => elementos[id],
     createElement: (tag) => ({ tagName: String(tag).toUpperCase(), src: "" }),
-    head: { appendChild() {} },
+    // `filhos` registra as tags anexadas ao head (ex.: o script da API do
+    // YouTube pré-carregado ao abrir a página).
+    head: { filhos: [], appendChild(el) { this.filhos.push(el); } },
   };
   // Síntese de voz simulada: registra as falas (texto e idioma), quantas
   // vezes foi cancelada e quantas vezes foi retomada, para testar que a
@@ -197,5 +211,5 @@ export function montarStubs({ comYT = false, respostaIA = "resposta de teste", r
     return { ok: true, json: async () => ({ answer: resposta }) };
   };
 
-  return { elementos, chamadasFetch, ytChamadas, sinteseVoz };
+  return { elementos, chamadasFetch, ytChamadas, sinteseVoz, documento: globalThis.document };
 }
