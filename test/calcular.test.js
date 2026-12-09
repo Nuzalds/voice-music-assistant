@@ -34,4 +34,16 @@ describe("calcular", () => {
   it("avisa quando o comando não tem operação conhecida", () => {
     assert.equal(calcular("5 e 3"), "Não consegui calcular.");
   });
+
+  it("soma com o símbolo '+'", () => {
+    assert.equal(calcular("5 + 3"), "O resultado é 8");
+  });
+
+  it("divide com o símbolo '/'", () => {
+    assert.equal(calcular("10 / 2"), "O resultado é 5");
+  });
+
+  it("multiplica com o símbolo 'x'", () => {
+    assert.equal(calcular("3x4"), "O resultado é 12");
+  });
 });

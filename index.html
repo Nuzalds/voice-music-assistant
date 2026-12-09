@@ -10,18 +10,26 @@
   <div class="container">
     <h1>Assistente de Voz e Música</h1>
 
-    <div id="controls">
-      <button id="start-btn">Falar</button>
-      <button id="reset-btn">Reset</button>
-     
+    <!-- Esfera tecnológica: campo de energia animado em canvas (partículas,
+         linhas de campo magnético e pulsos). Estados: parada, ouvindo,
+         pensando e respondendo. -->
+    <div id="esfera-container" class="estado-parada">
+      <canvas id="esfera-canvas" width="220" height="220" aria-label="Campo de energia do assistente"></canvas>
+      <p id="esfera-estado">Parada</p>
+    </div>
+
+    <p id="esfera-resposta"></p>
+
+    <!-- Campo único: serve para tudo — pergunta para a IA, busca de música
+         e conta. O microfone escreve o que você fala no campo em tempo real
+         e envia sozinho quando você termina de falar. -->
+    <div id="campo-unico">
+      <input type="text" id="entrada" placeholder="Pergunte, peça uma música ou faça uma conta..." autocomplete="off">
+      <button id="mic-btn" title="Falar">🎙️</button>
+      <button id="enviar-btn">Enviar</button>
     </div>
 
     <p id="output"></p>
-
-    <div id="music-controls">
-      <input type="text" id="song-input" placeholder="Digite nome da música">
-      <button id="play-btn">Tocar música</button>
-    </div>
 
     <div id="music-options" style="display:none;">
       <p>Escolha onde tocar:</p>
@@ -29,38 +37,11 @@
       <button id="spotify-btn">Spotify</button>
     </div>
 
-    <div id="pergunte">
-      <h2>🔮 Me pergunte</h2>
-      <div id="esfera"><span id="esfera-texto">🔮</span></div>
-      <p id="esfera-resposta"></p>
-      <div id="pergunte-controls">
-        <input type="text" id="pergunta-input" placeholder="Digite sua pergunta">
-        <button id="perguntar-btn">Perguntar</button>
-        <button id="falar-pergunta-btn">Falar pergunta</button>
-      </div>
+    <div id="controls">
+      <button id="reset-btn">Reset</button>
     </div>
   </div>
 
   <script type="module" src="app.js"></script>
 </body>
 </html>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

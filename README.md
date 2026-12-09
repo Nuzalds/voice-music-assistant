@@ -12,13 +12,16 @@ Na demonstração funcionam a calculadora por voz, a busca de músicas e as perg
 
 ## O que ele faz
 
+Tudo acontece em um único campo: digite ou fale — o assistente entende o que você quer.
+
+- **Campo único com microfone ao vivo** — pergunte qualquer coisa à IA, peça uma música ("tocar Garota de Ipanema") ou faça uma conta ("quanto é 5 mais 3", "10 / 2"). O microfone escreve o que você fala no campo em tempo real e envia sozinho quando você termina de falar.
+- **Esfera tecnológica** — um campo de energia animado (partículas em órbita, linhas de campo magnético e pulsos), que mostra o estado do assistente: parada, ouvindo, pensando ou respondendo.
+- **Perguntas à IA** — qualquer pergunta vai para a OpenAI (modelo `gpt-4o-mini`); a resposta aparece em destaque e é lida em voz alta.
 - **Calculadora por voz** — diga, por exemplo, "somar 2 mais 3", "10 menos 4", "3 vezes 4" ou "10 dividir 2".
-- **Perguntas à IA** — diga algo com "tempo", "clima" ou "notícia" e a resposta vem da OpenAI (modelo `gpt-4o-mini`).
-- **🔮 Me pergunte** — pergunte qualquer coisa à IA digitando ou falando: a esfera mágica pensa e responde em voz alta.
-- **Tocar música** — diga "tocar música Garota de Ipanema" (ou digite o nome e clique em "Tocar música") e escolha ouvir no YouTube ou no Spotify.
+- **Tocar música** — peça "tocar música Garota de Ipanema" e escolha ouvir no YouTube ou no Spotify.
 - **Respostas faladas** — tudo o que ele responde também é lido em voz alta, em português.
 
-O reconhecimento de voz funciona no Chrome e no Edge. Em outros navegadores, o botão "Falar" fica desabilitado e aparece um aviso.
+O reconhecimento de voz funciona no Chrome e no Edge. Em outros navegadores, o botão de microfone fica desabilitado e aparece um aviso.
 
 ## Como rodar
 
@@ -52,7 +55,7 @@ O servidor serve a página e responde às perguntas da IA na rota `/ai`.
 npm test
 ```
 
-Os testes usam o test runner nativo do Node e cobrem a calculadora por voz (`calcular.js`).
+Os testes usam o test runner nativo do Node e cobrem a calculadora por voz (`calcular.js`) e o roteamento do campo único (`rotear.js`).
 
 ## Tecnologias
 
