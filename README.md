@@ -8,7 +8,7 @@ Fale com o assistente (ou digite o nome de uma música) e ele responde em voz al
 
 🌐 https://nuzalds.github.io/voice-music-assistant/
 
-Na demonstração funcionam a calculadora por voz e a busca de músicas. As perguntas à IA precisam do servidor rodando localmente (veja "Como rodar").
+Na demonstração funcionam a calculadora por voz, a busca de músicas e as perguntas à IA, que usam o backend gratuito hospedado no Render. O serviço gratuito pode demorar alguns segundos para responder na primeira pergunta, após um tempo sem uso.
 
 ## O que ele faz
 

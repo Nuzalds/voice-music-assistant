@@ -95,11 +95,18 @@ function falar(texto) {
   synth.speak(utter);
 }
 
-// Consultar IA (backend deve estar rodando no localhost:5000)
+// Endereço da API: em localhost usa o servidor local; na demo (GitHub Pages)
+// usa o backend gratuito hospedado no Render (serviço a ser criado).
+// Se o nome do serviço mudar no Render, corrija só esta constante.
+const API_BASE = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+  ? 'http://localhost:5000'
+  : 'https://voice-music-assistant.onrender.com';
+
+// Consultar IA
 async function consultarIA(texto) {
   output.innerText = "Pensando...";
   try {
-    const response = await fetch(`http://localhost:5000/ai?question=${encodeURIComponent(texto)}`);
+    const response = await fetch(`${API_BASE}/ai?question=${encodeURIComponent(texto)}`);
     if (!response.ok) throw new Error("Erro na requisição");
     const data = await response.json();
     return data.answer;
