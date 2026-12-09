@@ -1,0 +1,61 @@
+body {
+  font-family: Arial, sans-serif;
+  background: linear-gradient(135deg, #090909, #4e1241);
+  color: #efe9e9;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 100vh;
+  margin: 0;
+}
+
+.container {
+  text-align: center;
+  background: linear-gradient(135deg, #efe9e9, #bc85aa);
+  color: #2a0a22;
+  padding: 30px;
+  border-radius: 15px;
+  box-shadow: 0 0 100px rgba(197, 4, 84, 0.5);
+}
+
+button {
+  padding: 12px 25px;
+  margin: 10px;
+  font-size: 16px;
+  cursor: pointer;
+  border: none;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #090909, #4e1241);
+  color: rgb(235, 10, 171);
+  transition: 0.3s;
+}
+
+button:hover {
+  background: #4e1241;
+  transform: scale(1.05);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+input {
+  padding: 10px;
+  font-size: 16px;
+  border-radius: 8px;
+  border: none;
+  margin-right: 10px;
+  color: #2a0a22;
+}
+
+#output {
+  margin-top: 20px;
+  font-size: 18px;
+  min-height: 40px;
+}
+
+#music-options {
+  margin-top: 20px;
+}

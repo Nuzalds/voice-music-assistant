@@ -1,0 +1,55 @@
+# Voice Music Assistant
+
+Assistente de voz e música em português, feito com JavaScript, Node.js e a API da OpenAI.
+
+Fale com o assistente (ou digite o nome de uma música) e ele responde em voz alta, em português.
+
+## O que ele faz
+
+- **Calculadora por voz** — diga, por exemplo, "somar 2 mais 3", "10 menos 4", "3 vezes 4" ou "10 dividir 2".
+- **Perguntas à IA** — diga algo com "tempo", "clima" ou "notícia" e a resposta vem da OpenAI (modelo `gpt-4o-mini`).
+- **Tocar música** — diga "tocar música Garota de Ipanema" (ou digite o nome e clique em "Tocar música") e escolha ouvir no YouTube ou no Spotify.
+- **Respostas faladas** — tudo o que ele responde também é lido em voz alta, em português.
+
+O reconhecimento de voz funciona no Chrome e no Edge. Em outros navegadores, o botão "Falar" fica desabilitado e aparece um aviso.
+
+## Como rodar
+
+```bash
+npm install
+```
+
+Crie um arquivo `.env` na raiz do projeto com a sua chave da OpenAI (veja o `.env.example`):
+
+```
+OPENAI_API_KEY=sua_chave_aqui
+```
+
+Depois, suba o servidor:
+
+```bash
+npm start
+```
+
+E abra no navegador:
+
+```
+http://localhost:5000
+```
+
+O servidor serve a página e responde às perguntas da IA na rota `/ai`.
+
+## Testes
+
+```bash
+npm test
+```
+
+Os testes usam o test runner nativo do Node e cobrem a calculadora por voz (`calcular.js`).
+
+## Tecnologias
+
+- Node.js + Express (servidor)
+- OpenAI API (`gpt-4o-mini`)
+- Web Speech API (reconhecimento de voz e síntese de fala, em pt-BR)
+- HTML, CSS e JavaScript puro (frontend)

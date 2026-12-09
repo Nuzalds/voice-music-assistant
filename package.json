@@ -1,0 +1,23 @@
+{
+  "name": "voice-music-assistant",
+  "version": "1.0.0",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^17.2.2",
+    "express": "^5.1.0",
+    "openai": "^4.33.0"
+  }
+}
+
+
+
+
+
+
+
