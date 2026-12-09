@@ -368,6 +368,15 @@ export const zazaTeste = {
   // Tempo máximo de espera pela IA (o Render gratuito dorme e a primeira
   // pergunta pode demorar ~1 min para acordar). Os testes encurtam.
   tempoMaximoIAMs: 60000,
+  // Tempo máximo para o servidor resolver a busca de música num videoId.
+  tempoMaximoBuscarMs: 12000,
+  // Tempo máximo para o vídeo começar a tocar depois do play pedido:
+  // passou disso sem tocar, o botão "Tocar" aparece sozinho.
+  tempoMaximoPlayMs: 6000,
+  // Tempo máximo para o tocador ficar pronto depois de criado e para a
+  // API do YouTube carregar.
+  tempoMaximoTocadorProntoMs: 8000,
+  tempoMaximoApiYouTubeMs: 8000,
   falaAtiva: () => timeoutFala !== null || intervaloResumoVoz !== null,
 };
 
@@ -525,8 +534,18 @@ async function consultarIA(texto, signalExterno) {
 // música para a anterior e toca a nova no mesmo tocador. Os botões "Abrir
 // no YouTube" e "Abrir no Spotify" ficam visíveis junto ao tocador para
 // quem preferir ouvir fora do app. Se a API do YouTube não carregar
-// (ex.: sem internet), usa um iframe simples com a busca do YouTube, que
-// também não precisa de chave.
+// (ex.: sem internet), usa um iframe simples com o vídeo, que também não
+// precisa de chave.
+//
+// ATENÇÃO — a busca por lista do tocador (loadPlaylist com listType:
+// "search") foi descontinuada pelo YouTube em 15/11/2020: a chamada
+// devolve 404/410 e nunca carrega vídeo nenhum. Foi isso que deixava o
+// tocador preto e parado. Por isso o app resolve a busca num videoId no
+// servidor (rota /buscar) e carrega o vídeo por id (loadVideoById).
+// E o app nunca mais afirma que está tocando antes do vídeo começar de
+// verdade (estado 1): enquanto procura, o texto diz "Procurando..."; se
+// o vídeo não começar em alguns segundos, o botão "Tocar" aparece
+// sozinho com uma mensagem honesta.
 // ---------------------------------------------------------------------------
 
 let tocadorYT = null;
@@ -534,6 +553,18 @@ let tocadorPronto = false;
 let musicaAtual = "";
 let musicaCarregada = false;
 let apiYouTubePromise = null;
+// Vídeo resolvido pelo servidor para a música atual ({ videoId, titulo }).
+let videoAtual = null;
+// Verdadeiro quando o vídeo está num iframe simples (a API do YouTube
+// não carregou ou o tocador nunca ficou pronto): o botão "Tocar"
+// recarrega o iframe com som em vez de usar a API.
+let iframeEmbutido = false;
+let timeoutVigiaPlay = null;
+// Quem está esperando o tocador ficar pronto (onReady).
+let aguardandoPronto = [];
+// Para não carregar o mesmo vídeo duas vezes no mesmo pedido (o onReady
+// e a espera pelo pronto podem chamar tocarVideo juntos).
+let idVideoCarregado = 0;
 
 function carregarApiYouTube() {
   if (window.YT && window.YT.Player) return Promise.resolve(true);
@@ -544,7 +575,7 @@ function carregarApiYouTube() {
     document.head.appendChild(tag);
     window.onYouTubeIframeAPIReady = () => resolve(true);
     // Se a API não responder em 8s, desiste dela e usa o iframe simples.
-    setTimeout(() => resolve(!!(window.YT && window.YT.Player)), 8000);
+    setTimeout(() => resolve(!!(window.YT && window.YT.Player)), zazaTeste.tempoMaximoApiYouTubeMs);
   });
   return apiYouTubePromise;
 }
@@ -584,6 +615,35 @@ function esconderBotaoTocar() {
   tocarBtn.style.display = "none";
 }
 
+// O texto do tocador só diz "Tocando" quando o vídeo começou de verdade.
+function definirStatusMusica(texto) {
+  tocandoAgora.innerText = texto;
+}
+
+function limparVigiaPlay() {
+  if (timeoutVigiaPlay !== null) {
+    clearTimeout(timeoutVigiaPlay);
+    timeoutVigiaPlay = null;
+  }
+}
+
+// Vigia do autoplay: se o vídeo não começar a tocar em alguns segundos,
+// o botão "Tocar" aparece sozinho com uma mensagem honesta. Antes o app
+// ficava parado e em silêncio, sem botão nenhum, porque nada avisava
+// que o play não tinha acontecido — o play era pedido e esquecido.
+function armarVigiaPlay() {
+  limparVigiaPlay();
+  const minhaMusica = idMusica;
+  timeoutVigiaPlay = setTimeout(() => {
+    timeoutVigiaPlay = null;
+    if (minhaMusica !== idMusica) return;
+    if (tocadorTocando) return;
+    autoplayPendente = false;
+    definirStatusMusica("A música não começou sozinha. Toque em Tocar para ouvir.");
+    mostrarBotaoTocar();
+  }, zazaTeste.tempoMaximoPlayMs);
+}
+
 function tentarTocar() {
   if (!tocadorYT || !tocadorPronto) return;
   try {
@@ -601,14 +661,19 @@ function pedirAutoplay() {
   autoplayPendente = true;
   tentativasAutoplay = 0;
   tentarTocar();
+  armarVigiaPlay();
 }
 
 function aoMudarEstadoPlayer(evento) {
   const estado = evento?.data;
-  // Estados do YouTube: 1 = tocando, 2 = pausado, 5 = em espera
-  // (vídeo carregado, parado).
+  // Estados do YouTube: 0 = terminou, 1 = tocando, 2 = pausado,
+  // 5 = em espera (vídeo carregado, parado).
   if (estado === 1) {
     tocadorTocando = true;
+    limparVigiaPlay();
+    // Só agora a página pode dizer que está tocando: o vídeo começou
+    // de verdade.
+    definirStatusMusica(`Tocando: ${musicaAtual}`);
     const eraAutoplay = autoplayPendente;
     autoplayPendente = false;
     if (eraAutoplay) {
@@ -634,6 +699,11 @@ function aoMudarEstadoPlayer(evento) {
     }
     return;
   }
+  if (estado === 0) {
+    tocadorTocando = false;
+    definirStatusMusica("A música terminou.");
+    return;
+  }
   if (!autoplayPendente) return;
   if (estado === 5) {
     // Vídeo carregado mas parado: pede o play de novo.
@@ -647,28 +717,59 @@ function aoMudarEstadoPlayer(evento) {
       setTimeout(tentarTocar, 400);
     } else {
       autoplayPendente = false;
+      limparVigiaPlay();
+      definirStatusMusica("A música não começou sozinha. Toque em Tocar para ouvir.");
       mostrarBotaoTocar();
     }
   }
 }
 
-// O botão "Tocar" só aparece se o navegador bloquear o autoplay: um
-// toque nele é um gesto da usuária, então tira o mudo e toca com som.
+// Erro do tocador (ex.: vídeo bloqueado pelo dono): nada toca, então o
+// botão "Tocar" aparece e o texto diz o que aconteceu — nunca finge que
+// está tocando.
+function aoErrarPlayer(evento) {
+  console.error("Erro no tocador do YouTube:", evento?.data);
+  autoplayPendente = false;
+  limparVigiaPlay();
+  definirStatusMusica("Não consegui tocar esse vídeo. Toque em Tocar para tentar de novo.");
+  mostrarBotaoTocar();
+}
+
+// O botão "Tocar" aparece sempre que o vídeo não está tocando: se o
+// navegador bloquear o autoplay, se a busca não encontrar nada, se o
+// tocador der erro ou se o vídeo não começar sozinho. Um toque nele é
+// um gesto da usuária, então tira o mudo e toca com som.
 tocarBtn.addEventListener("click", () => {
   esconderBotaoTocar();
   autoplayPendente = false;
+  limparVigiaPlay();
+  if (iframeEmbutido && videoAtual) {
+    // Sem a API do YouTube: recarrega o vídeo com som.
+    embutirVideoIframe(videoAtual.videoId, false);
+    definirStatusMusica(`Tocando: ${musicaAtual}`);
+    return;
+  }
+  if (!videoAtual) {
+    // A busca falhou antes: tenta de novo do zero.
+    tocarNoApp(musicaAtual);
+    return;
+  }
   try {
-    tocadorYT?.unMute();
-    tocadorYT?.playVideo();
+    if (!musicaCarregada) {
+      tocarVideo();
+    } else {
+      tocadorYT?.unMute();
+      tocadorYT?.playVideo();
+      armarVigiaPlay();
+    }
   } catch {
     mostrarBotaoTocar();
   }
 });
 
-// Cria o tocador do YouTube (ainda sem vídeo). Ele fica pronto antes da
-// primeira música ser pedida: quando ela chega, basta carregar a busca
-// e tocar — a tentativa de tocar fica perto do toque da usuária, e o
-// navegador aceita o autoplay com som.
+// Cria o tocador do YouTube (ainda sem vídeo). Ele é criado quando a
+// primeira música é pedida: quando ela chega, basta carregar o vídeo
+// por id e tocar.
 function criarTocador() {
   if (tocadorYT || !window.YT || !window.YT.Player) return;
   tocadorYT = new window.YT.Player("player", {
@@ -687,48 +788,119 @@ function criarTocador() {
         } catch {
           // Sem mute, o autoplay com som pode ser bloqueado.
         }
-        tocarBusca();
+        avisarTocadorPronto();
+        if (videoAtual) tocarVideo();
       },
       onStateChange: aoMudarEstadoPlayer,
+      onError: aoErrarPlayer,
     },
   });
 }
 
-// Pré-carrega a API do YouTube ao abrir o app e já deixa o tocador
-// criado: a música começa a tocar sozinha quando pedida.
-carregarApiYouTube().then((apiOk) => {
-  if (apiOk) criarTocador();
-});
+// Espera o tocador ficar pronto (onReady) — resolve true na hora, ou
+// false se passar do tempo máximo. Vários pedidos podem esperar juntos.
+function aguardarTocadorPronto() {
+  if (tocadorPronto) return Promise.resolve(true);
+  return new Promise((resolver) => {
+    const espera = { resolver, tempo: null };
+    espera.tempo = setTimeout(() => {
+      aguardandoPronto = aguardandoPronto.filter((e) => e !== espera);
+      resolver(false);
+    }, zazaTeste.tempoMaximoTocadorProntoMs);
+    aguardandoPronto.push(espera);
+  });
+}
 
-// Para o que está tocando, carrega a busca da música atual no tocador e
-// pede o play na hora: o loadPlaylist nem sempre dispara o play sozinho.
-function tocarBusca() {
-  if (!tocadorYT || !tocadorPronto || !musicaAtual) return;
+function avisarTocadorPronto() {
+  const esperando = aguardandoPronto;
+  aguardandoPronto = [];
+  for (const espera of esperando) {
+    clearTimeout(espera.tempo);
+    espera.resolver(true);
+  }
+}
+
+// Para o que está tocando, carrega o vídeo resolvido pelo servidor e
+// pede o play na hora. O vídeo vai por id (loadVideoById): a busca por
+// lista do tocador (loadPlaylist com listType "search") foi
+// descontinuada pelo YouTube em 15/11/2020 e nunca carrega nada.
+function tocarVideo() {
+  if (!tocadorYT || !tocadorPronto || !videoAtual) return;
+  if (idVideoCarregado === idMusica) return;
+  idVideoCarregado = idMusica;
   try {
     tocadorYT.stopVideo();
   } catch {
     // Não havia vídeo tocando; nada a parar.
   }
-  tocadorYT.loadPlaylist({ listType: "search", list: musicaAtual });
+  try {
+    tocadorYT.loadVideoById(videoAtual.videoId);
+  } catch (err) {
+    console.error(err);
+    usarIframeBusca(videoAtual);
+    return;
+  }
   musicaCarregada = true;
   pedirAutoplay();
 }
 
-function usarIframeBusca(musica) {
-  // #player ainda é a div original aqui: este caminho só roda quando a API
-  // do YouTube não carregou, então nenhum tocador a substituiu.
-  // Sem a API do YouTube, o iframe simples começa mudo (autoplay com
-  // som é bloqueado no iPhone); o som volta pelos controles do YouTube.
+// Resolve a busca de música num videoId no servidor (rota /buscar).
+async function buscarVideoNoServidor(musica) {
+  const controle = new AbortController();
+  const tempoEsgotado = setTimeout(() => controle.abort(), zazaTeste.tempoMaximoBuscarMs);
+  try {
+    const response = await fetch(`${API_BASE}/buscar?musica=${encodeURIComponent(musica)}`, {
+      signal: controle.signal,
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return data && data.videoId ? data : null;
+  } catch (err) {
+    console.error(err);
+    return null;
+  } finally {
+    clearTimeout(tempoEsgotado);
+  }
+}
+
+// Embute o vídeo direto pelo id num iframe simples. Se o tocador da
+// API já foi criado, o div original já foi trocado pelo iframe dele:
+// reaproveita esse iframe trocando o endereço, sem passar pela API.
+function embutirVideoIframe(videoId, mudo) {
+  const src = `https://www.youtube.com/embed/${videoId}?autoplay=1${mudo ? "&mute=1" : ""}&playsinline=1`;
+  const alvo = document.getElementById("player");
+  if (alvo && alvo.tagName === "IFRAME") {
+    alvo.src = src;
+    return;
+  }
   playerEl.innerHTML =
-    `<iframe width="100%" height="200" src="https://www.youtube.com/embed?listType=search&list=${encodeURIComponent(musica)}&autoplay=1&mute=1" ` +
+    `<iframe width="100%" height="200" src="${src}" ` +
     `frameborder="0" allow="autoplay; encrypted-media" allowfullscreen></iframe>`;
+}
+
+function usarIframeBusca(video) {
+  // A API do YouTube não carregou (ou o tocador nunca ficou pronto):
+  // embute o vídeo direto pelo id. Sem a API não dá para confirmar que
+  // está tocando, então o botão "Tocar" fica visível e um toque nele
+  // recarrega o vídeo com som.
+  iframeEmbutido = true;
+  embutirVideoIframe(video.videoId, true);
+  definirStatusMusica(`Tocando: ${musicaAtual} — toque em Tocar se não ouvir nada.`);
+  mostrarBotaoTocar();
 }
 
 async function tocarNoApp(musica) {
   musicaAtual = musica;
-  idMusica++;
+  const minhaMusica = ++idMusica;
+  videoAtual = null;
+  iframeEmbutido = false;
+  musicaCarregada = false;
+  tocadorTocando = false;
+  autoplayPendente = false;
+  limparVigiaPlay();
   playerContainer.style.display = "block";
-  tocandoAgora.innerText = `Tocando: ${musica}`;
+  definirStatusMusica(`Procurando: ${musica}`);
+  esconderBotaoTocar();
   youtubeAbrirBtn.onclick = () => {
     window.open(`https://www.youtube.com/results?search_query=${encodeURIComponent(musica)}`, "_blank");
   };
@@ -740,35 +912,49 @@ async function tocarNoApp(musica) {
   // música começa a carregar (o placeholder volta a aparecer).
   campo.value = "";
 
-  // Caminho rápido: tocador já pronto — carrega a busca AGORA, dentro do
-  // gesto da usuária (toque em Enviar ou Enter), sem await no meio. Um
-  // await quebra a cadeia do gesto e o Safari do iPhone bloqueia o som;
-  // era isso que deixava a música parada no celular. Se o tocador ainda
-  // não estiver pronto, cai no caminho com await de antes (o onReady
-  // chama tocarBusca quando ele ficar pronto).
+  // Resolve a busca num videoId no servidor: a busca por lista do
+  // tocador (loadPlaylist com listType "search") foi descontinuada pelo
+  // YouTube em 15/11/2020 e nunca carrega vídeo nenhum — era isso que
+  // deixava o tocador preto e parado, com o texto "Tocando" mentindo.
+  const video = await buscarVideoNoServidor(musica);
+  if (minhaMusica !== idMusica) return;
+  if (!video) {
+    definirStatusMusica("Não encontrei essa música. Toque em Tocar para tentar de novo.");
+    falar("Desculpe, não encontrei essa música.");
+    mostrarBotaoTocar();
+    return;
+  }
+  videoAtual = video;
+  falar(`Tocando "${musica}".`);
+
   if (tocadorYT && tocadorPronto) {
-    tocarBusca();
+    tocarVideo();
     return;
   }
 
   try {
     const apiOk = await carregarApiYouTube();
+    if (minhaMusica !== idMusica) return;
     if (apiOk && window.YT && window.YT.Player) {
-      if (!tocadorYT) {
-        criarTocador();
-        // O tocador acabou de ser criado: o onReady chama tocarBusca().
-      } else if (tocadorPronto) {
-        tocarBusca();
+      if (!tocadorYT) criarTocador();
+      if (tocadorPronto) {
+        tocarVideo();
+        return;
       }
-      // Se o tocador existe mas ainda não está pronto, o onReady cuida
-      // de tocar a busca quando ele ficar pronto.
-    } else {
-      usarIframeBusca(musica);
+      // O tocador foi criado mas ainda não ficou pronto: espera um
+      // pouco; se nunca ficar pronto, usa o iframe com o vídeo.
+      const pronto = await aguardarTocadorPronto();
+      if (minhaMusica !== idMusica) return;
+      if (pronto) {
+        tocarVideo();
+        return;
+      }
     }
   } catch (err) {
     console.error(err);
-    usarIframeBusca(musica);
   }
+  if (minhaMusica !== idMusica) return;
+  usarIframeBusca(video);
 }
 
 // Pergunta para a IA: a esfera entra no estado "pensando", mostra a resposta
@@ -834,7 +1020,9 @@ function enviar() {
     if (!musica) {
       falar("Qual música você quer ouvir?");
     } else {
-      falar(`Tocando "${musica}".`);
+      // A voz ("Tocando...") e o texto saem quando o vídeo é
+      // encontrado; se não encontrar, a Zaza avisa e o botão Tocar
+      // aparece — nada de afirmar que está tocando antes da hora.
       tocarNoApp(musica);
     }
   } else if (rota.tipo === "conta") {
@@ -859,6 +1047,11 @@ resetBtn.addEventListener("click", () => {
   pararFalaAgora();
   idPergunta++;
   if (controlePergunta) controlePergunta.abort();
+  limparVigiaPlay();
+  videoAtual = null;
+  iframeEmbutido = false;
+  autoplayPendente = false;
+  tocadorTocando = false;
   output.innerText = "";
   campo.value = "";
   textoBase = "";

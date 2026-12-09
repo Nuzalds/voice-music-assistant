@@ -5,11 +5,33 @@ import { montarStubs } from "./suporte.js";
 // Testa o tocador embutido: a música toca direto no app (YouTube IFrame API,
 // sem chave e sem login), começa sozinha sem apertar play, trocar de música
 // para a anterior, e os botões de abrir no YouTube/Spotify ficam visíveis
-// junto ao tocador. Se o navegador bloquear o autoplay, o app tenta de novo
-// e mostra o botão "Tocar" como fallback.
-const { elementos, ytChamadas } = montarStubs({ comYT: true });
+// junto ao tocador. O vídeo vai por id (loadVideoById): a busca por lista
+// do tocador (loadPlaylist com listType "search") foi descontinuada pelo
+// YouTube em 15/11/2020 e nunca carrega nada — por isso o servidor resolve
+// a busca num videoId (rota /buscar) antes de carregar.
+// O texto só diz "Tocando" quando o vídeo começa de verdade (estado 1);
+// se ele não começar, o botão "Tocar" aparece sozinho.
+let falharBusca = false;
+const videosPorMusica = {
+  "música garota de ipanema": "AAAAAAAAAAA",
+  "música despacito": "BBBBBBBBBBB",
+  "música ai se eu te pego": "CCCCCCCCCCC",
+  "música cheiro de amor": "DDDDDDDDDDD",
+  "música água de beber": "EEEEEEEEEEE",
+};
+const { elementos, ytChamadas, chamadasFetch } = montarStubs({
+  comYT: true,
+  respostaBuscar: (url) => {
+    const musica = new URL(url).searchParams.get("musica") || "";
+    if (falharBusca) {
+      return { ok: false, status: 404, json: async () => ({ error: "nao_encontrado" }) };
+    }
+    const videoId = videosPorMusica[musica] || "AAAAAAAAAAA";
+    return { ok: true, json: async () => ({ videoId, titulo: `Vídeo de ${musica}` }) };
+  },
+});
 
-await import("../app.js");
+const { zazaTeste } = await import("../app.js");
 
 const campo = elementos["entrada"];
 const enviarBtn = elementos["enviar-btn"];
@@ -19,37 +41,51 @@ const tocandoAgora = elementos["tocando-agora"];
 const youtubeAbrirBtn = elementos["youtube-abrir-btn"];
 const spotifyAbrirBtn = elementos["spotify-abrir-btn"];
 
-const esperar = (ms = 10) => new Promise((r) => setTimeout(r, ms));
+const esperar = (ms = 50) => new Promise((r) => setTimeout(r, ms));
 
 function quantosPlay(player) {
   return player.chamadas.filter((c) => c === "playVideo").length;
 }
 
+function cargasVideo(player) {
+  return player.chamadas.filter((c) => Array.isArray(c) && c[0] === "loadVideoById");
+}
+
 describe("tocador embutido", () => {
-  it("a música começa a tocar sozinha, sem apertar play", async () => {
+  it("a busca resolve o vídeo no servidor e a música começa a tocar sozinha", async () => {
     campo.value = "tocar música garota de ipanema";
     enviarBtn.click();
     await esperar();
     assert.equal(playerContainer.style.display, "block");
-    assert.match(tocandoAgora.innerText, /garota de ipanema/);
+    assert.ok(chamadasFetch.some((u) => u.includes("/buscar?musica=")));
+    assert.ok(chamadasFetch.some((u) => u.includes("garota%20de%20ipanema")));
     assert.equal(ytChamadas.players.length, 1);
     const player = ytChamadas.players[0];
-    const loads = player.chamadas.filter(
-      (c) => Array.isArray(c) && c[0] === "loadPlaylist",
-    );
+    const loads = cargasVideo(player);
     assert.equal(loads.length, 1);
-    assert.equal(loads[0][1].listType, "search");
-    assert.equal(loads[0][1].list, "garota de ipanema");
-    // Autoplay: o play é pedido logo ao carregar a busca, com autoplay
+    assert.equal(loads[0][1], "AAAAAAAAAAA");
+    // Autoplay: o play é pedido logo ao carregar o vídeo, com autoplay
     // ligado e playsinline (não pula para tela cheia no iPhone).
     assert.equal(player.playerVars.autoplay, 1);
     assert.equal(player.playerVars.playsinline, 1);
     assert.ok(quantosPlay(player) >= 1);
     assert.notEqual(tocarBtn.style.display, "block");
+    // O texto ainda não diz "Tocando": o vídeo não começou de verdade.
+    assert.match(tocandoAgora.innerText, /Procurando:.*garota de ipanema/);
+    assert.doesNotMatch(tocandoAgora.innerText, /Tocando:/);
+    // O vídeo começa a tocar: aí sim o texto diz "Tocando".
+    player.simularEstado(1);
+    assert.match(tocandoAgora.innerText, /Tocando:.*garota de ipanema/);
+    assert.notEqual(tocarBtn.style.display, "block");
   });
 
   it("se o navegador bloquear o autoplay, tenta de novo e mostra o botão de tocar", async () => {
     const player = ytChamadas.players[0];
+    // Pede outra música para rearmar o autoplay (o teste anterior
+    // terminou com o vídeo tocando).
+    campo.value = "tocar música ai se eu te pego";
+    enviarBtn.click();
+    await esperar();
     const playsAntes = quantosPlay(player);
     // Navegador pausou o vídeo: o app tenta o play mais duas vezes...
     player.simularEstado(2);
@@ -63,9 +99,11 @@ describe("tocador embutido", () => {
     await esperar();
     assert.equal(quantosPlay(player), playsAntes + 2);
     assert.equal(tocarBtn.style.display, "block");
+    assert.match(tocandoAgora.innerText, /não começou sozinha/);
     // Quando começa a tocar, o botão some sozinho.
     player.simularEstado(1);
     assert.notEqual(tocarBtn.style.display, "block");
+    assert.match(tocandoAgora.innerText, /Tocando:/);
   });
 
   it("o botão de tocar toca o vídeo ao clicar", async () => {
@@ -95,55 +133,65 @@ describe("tocador embutido", () => {
 
   it("pedir outra música para a anterior e toca a nova no mesmo tocador", async () => {
     const player = ytChamadas.players[0];
-    const loadsAntes = player.chamadas.filter(
-      (c) => Array.isArray(c) && c[0] === "loadPlaylist",
-    ).length;
+    const loadsAntes = cargasVideo(player).length;
     campo.value = "tocar música despacito";
     enviarBtn.click();
     await esperar();
     assert.equal(ytChamadas.players.length, 1);
     assert.ok(player.chamadas.includes("stopVideo"));
-    const loads = player.chamadas.filter(
-      (c) => Array.isArray(c) && c[0] === "loadPlaylist",
-    );
+    const loads = cargasVideo(player);
     assert.equal(loads.length, loadsAntes + 1);
-    assert.equal(loads[loads.length - 1][1].list, "despacito");
+    assert.equal(loads[loads.length - 1][1], "BBBBBBBBBBB");
     assert.match(tocandoAgora.innerText, /despacito/);
   });
 
-  it("a busca carrega dentro do gesto, sem esperar nada", () => {
-    // O tocador já está pronto aqui (os testes anteriores esperaram o
-    // onReady). Sem nenhum await depois do clique, a busca já foi
-    // carregada e o play já foi pedido — é isso que faz o Safari do
-    // iPhone liberar o som: o pedido acontece dentro do toque em Enviar.
+  it("se o vídeo não começar, o botão Tocar aparece sozinho", async () => {
     const player = ytChamadas.players[0];
-    const loadsAntes = player.chamadas.filter(
-      (c) => Array.isArray(c) && c[0] === "loadPlaylist",
-    ).length;
-    const playsAntes = quantosPlay(player);
-    campo.value = "tocar música cheiro de amor";
-    enviarBtn.click();
-    const loadsDepois = player.chamadas.filter(
-      (c) => Array.isArray(c) && c[0] === "loadPlaylist",
-    ).length;
-    assert.equal(loadsDepois, loadsAntes + 1);
-    assert.equal(quantosPlay(player), playsAntes + 1);
-    assert.equal(campo.value, "");
+    const tempoAntes = zazaTeste.tempoMaximoPlayMs;
+    zazaTeste.tempoMaximoPlayMs = 60;
+    try {
+      campo.value = "tocar música cheiro de amor";
+      enviarBtn.click();
+      await esperar(150);
+      // Nenhum estado chegou: a vigia mostra o botão sozinha.
+      assert.equal(tocarBtn.style.display, "block");
+      assert.match(tocandoAgora.innerText, /não começou sozinha/);
+      // Se o vídeo começar depois, o botão some e o texto muda.
+      player.simularEstado(1);
+      assert.notEqual(tocarBtn.style.display, "block");
+      assert.match(tocandoAgora.innerText, /Tocando:/);
+    } finally {
+      zazaTeste.tempoMaximoPlayMs = tempoAntes;
+    }
   });
 
-  it("tocar no microfone tenta tocar uma música que ficou aguardando play", async () => {
+  it("quando a busca não encontra nada, mostra mensagem honesta e o botão Tocar", async () => {
     const player = ytChamadas.players[0];
-    const micBtn = elementos["mic-btn"];
+    const buscasAntes = chamadasFetch.filter((u) => u.includes("/buscar")).length;
+    const loadsAntes = cargasVideo(player).length;
+    falharBusca = true;
+    campo.value = "tocar música que não existe xyz";
+    enviarBtn.click();
+    await esperar();
+    falharBusca = false;
+    assert.equal(cargasVideo(player).length, loadsAntes);
+    assert.equal(tocarBtn.style.display, "block");
+    assert.match(tocandoAgora.innerText, /Não encontrei essa música/);
+    // O botão Tocar tenta a busca de novo — agora achando.
+    tocarBtn.click();
+    await esperar();
+    assert.ok(chamadasFetch.filter((u) => u.includes("/buscar")).length > buscasAntes);
+    assert.equal(cargasVideo(player).length, loadsAntes + 1);
+  });
+
+  it("erro do tocador mostra o botão Tocar e mensagem honesta", async () => {
+    const player = ytChamadas.players[0];
     campo.value = "tocar música água de beber";
     enviarBtn.click();
     await esperar();
-    // O navegador pausou uma vez: o app agenda outra tentativa e segue
-    // aguardando o play (autoplay pendente).
-    player.simularEstado(2);
-    const playsAntes = quantosPlay(player);
-    // O toque no microfone é um gesto novo: tenta o play na hora.
-    micBtn.click();
-    assert.equal(quantosPlay(player), playsAntes + 1);
-    await esperar(450);
+    player.simularErro(150);
+    assert.equal(tocarBtn.style.display, "block");
+    assert.match(tocandoAgora.innerText, /Não consegui tocar esse vídeo/);
+    assert.doesNotMatch(tocandoAgora.innerText, /Tocando:/);
   });
 });

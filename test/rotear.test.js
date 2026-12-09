@@ -7,6 +7,8 @@ describe("rotear", () => {
     assert.equal(rotear("tocar música Garota de Ipanema").tipo, "musica");
     assert.equal(rotear("quero ouvir queen").tipo, "musica");
     assert.equal(rotear("música despacito").tipo, "musica");
+    assert.equal(rotear("toque despacito").tipo, "musica");
+    assert.equal(rotear("toque uma música relaxante").tipo, "musica");
   });
 
   it("manda conta em palavras para a calculadora", () => {
@@ -31,8 +33,8 @@ describe("rotear", () => {
 });
 
 describe("limparNomeMusica", () => {
-  it("tira o verbo e a palavra música", () => {
-    assert.equal(limparNomeMusica("tocar música garota de ipanema"), "garota de ipanema");
+  it("tira o verbo e mantém a palavra música na busca", () => {
+    assert.equal(limparNomeMusica("tocar música garota de ipanema"), "música garota de ipanema");
   });
 
   it("tira o verbo ouvir", () => {
@@ -41,5 +43,14 @@ describe("limparNomeMusica", () => {
 
   it("devolve o nome limpo quando já vem só o nome", () => {
     assert.equal(limparNomeMusica("despacito"), "despacito");
+  });
+
+  it("toque uma música relaxante vira música relaxante", () => {
+    assert.equal(limparNomeMusica("toque uma música relaxante"), "música relaxante");
+  });
+
+  it("tira o verbo no imperativo e o artigo", () => {
+    assert.equal(limparNomeMusica("toca uma música calma"), "música calma");
+    assert.equal(limparNomeMusica("ponha despacito"), "despacito");
   });
 });

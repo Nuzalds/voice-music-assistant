@@ -27,7 +27,7 @@ function criarElemento() {
   return el;
 }
 
-export function montarStubs({ comYT = false, respostaIA = "resposta de teste", onReadyAutomatico = true } = {}) {
+export function montarStubs({ comYT = false, respostaIA = "resposta de teste", respostaBuscar = null, onReadyAutomatico = true } = {}) {
   // Contexto 2D do canvas: qualquer método vira um no-op.
   const proxyCtx = new Proxy({}, { get: () => () => proxyCtx });
 
@@ -59,7 +59,8 @@ export function montarStubs({ comYT = false, respostaIA = "resposta de teste", o
   // Tocador falso do YouTube: registra os tocadores criados e as chamadas,
   // guarda os playerVars e dispara onReady como a API real faria.
   // simularEstado(estado) dispara onStateChange (1 = tocando, 2 = pausado,
-  // 5 = em espera) para testar o autoplay e o botão de tocar.
+  // 5 = em espera) e simularErro(codigo) dispara onError, para testar o
+  // autoplay e o botão de tocar.
   // mute()/unMute()/isMuted() simulam o som do tocador; com
   // onReadyAutomatico: false, o onReady não dispara sozinho (o teste
   // dispara chamando players[0].opts.events.onReady()).
@@ -79,8 +80,8 @@ export function montarStubs({ comYT = false, respostaIA = "resposta de teste", o
       stopVideo() {
         this.chamadas.push("stopVideo");
       }
-      loadPlaylist(args) {
-        this.chamadas.push(["loadPlaylist", args]);
+      loadVideoById(videoId) {
+        this.chamadas.push(["loadVideoById", videoId]);
       }
       playVideo() {
         this.chamadas.push("playVideo");
@@ -100,6 +101,9 @@ export function montarStubs({ comYT = false, respostaIA = "resposta de teste", o
       }
       simularEstado(estado) {
         this.opts?.events?.onStateChange?.({ data: estado });
+      }
+      simularErro(codigo) {
+        this.opts?.events?.onError?.({ data: codigo });
       }
     }
     globalThis.window = globalThis.window || {};
@@ -169,12 +173,23 @@ export function montarStubs({ comYT = false, respostaIA = "resposta de teste", o
       this.text = texto;
     }
   };
-  // Fetch falso da IA: devolve a resposta configurada em `respostaIA`
-  // (texto ou função (url, opts) => texto|Promise<texto>). A função
-  // recebe o signal do AbortController, para simular fetch pendurado que
-  // só termina quando abortado (timeout da IA).
+  // Fetch falso: /ai devolve a resposta configurada em `respostaIA`
+  // (texto ou função (url, opts) => texto|Promise<texto>). /buscar
+  // devolve o vídeo configurado em `respostaBuscar` — objeto
+  // { videoId, titulo } (embrulhado numa resposta ok), função
+  // (url, opts) => resposta, ou uma resposta pronta (ex.: ok: false
+  // para simular "não encontrou"). O padrão é um vídeo de teste.
+  const buscarPadrao = { videoId: "AAAAAAAAAAA", titulo: "Vídeo de teste" };
   globalThis.fetch = async (url, opts) => {
     chamadasFetch.push(String(url));
+    if (String(url).includes("/buscar")) {
+      const fonte = respostaBuscar ?? buscarPadrao;
+      const resposta = typeof fonte === "function" ? await fonte(url, opts) : fonte;
+      if (resposta && typeof resposta === "object" && "videoId" in resposta) {
+        return { ok: true, json: async () => resposta };
+      }
+      return resposta;
+    }
     const resposta = typeof respostaIA === "function" ? await respostaIA(url, opts) : respostaIA;
     // A função pode devolver o texto da resposta ou um objeto de
     // resposta inteiro ({ ok, status, json }) para simular erro 500.

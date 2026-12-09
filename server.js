@@ -6,6 +6,7 @@ import OpenAI from "openai";
 import path from "path";
 import { fileURLToPath } from "url";
 import { consultarGemini, provedorIA, INSTRUCAO_RESPOSTA, FRASE_FALLBACK } from "./ia.js";
+import { buscarVideo } from "./buscar.js";
 
 dotenv.config();
 
@@ -69,6 +70,22 @@ app.get("/ai", async (req, res) => {
 });
 
 const PORT = process.env.PORT || 5000;
+
+// Rota para buscar música — contrato: GET /buscar?musica=... devolve
+// { videoId, titulo } ou 404 com { error: "nao_encontrado" }.
+// O tocador do YouTube não aceita mais busca por lista (listType:
+// "search" foi descontinuado em 15/11/2020), então o servidor resolve
+// a busca num videoId e o app carrega o vídeo por id.
+app.get("/buscar", async (req, res) => {
+  try {
+    const video = await buscarVideo(req.query.musica || "");
+    if (!video) return res.status(404).json({ error: "nao_encontrado" });
+    res.json(video);
+  } catch (err) {
+    console.error("Erro ao buscar música:", err);
+    res.status(500).json({ error: "Erro ao buscar música" });
+  }
+});
 
 // Só escuta quando executado direto (node server.js). Importado pelos
 // testes, o app pode ser usado sem subir o servidor.

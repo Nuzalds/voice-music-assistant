@@ -23,7 +23,7 @@ export function rotear(texto) {
 }
 
 function ehMusica(texto) {
-  return /\b(tocar|ouvir|reproduzir|reproduz|canta|cantar|m[uú]sica)\b/.test(texto);
+  return /\b(tocar|toque|toca|ouvir|ouve|reproduzir|reproduz|canta|cantar|m[uú]sica|ponha|coloca|colocar|põe|poe|bota|escuta|escutar)\b/.test(texto);
 }
 
 function ehConta(texto) {
@@ -34,14 +34,15 @@ function ehConta(texto) {
   return palavraMatematica.test(texto) || expressaoComSimbolos.test(texto);
 }
 
-// Extrai o nome da música do comando, sem os verbos ("tocar", "ouvir"),
-// sem a palavra "música" e sem artigos no começo
-// (ex.: "tocar música garota de ipanema" -> "garota de ipanema").
+// Extrai o nome da música do comando, sem os verbos ("tocar", "toque",
+// "ouvir") e sem artigos no começo. A palavra "música" FICA: ela faz
+// parte da busca ("toque uma música relaxante" -> "música relaxante").
+// Antes ela era tirada e sobrava "toque uma relaxante", que não quer
+// dizer nada para a busca.
 export function limparNomeMusica(transcript) {
   let nome = (transcript || "").toLowerCase().trim();
   nome = nome
-    .replace(/^(tocar|ouvir|reproduzir|reproduz|cantar|canta|buscar|busca)\s+/g, "")
-    .replace(/\bm[uú]sica\b/g, "")
+    .replace(/^(tocar|toque|toca|ouvir|ouve|reproduzir|reproduz|cantar|canta|buscar|busca|colocar|coloca|ponha|põe|poe|bota|escutar|escuta)\s+/g, "")
     .replace(/^(a|o|as|os|de|do|da|dos|das|uma|um|umas|uns)\s+/g, "")
     .replace(/\s+/g, " ")
     .trim();

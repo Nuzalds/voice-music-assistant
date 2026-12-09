@@ -18,7 +18,7 @@ Tudo acontece em um único campo: digite ou fale — o assistente entende o que 
 - **Esfera tecnológica** — um campo de energia animado (partículas em órbita, linhas de campo magnético e pulsos), que mostra o estado do assistente: parada, ouvindo, pensando ou respondendo.
 - **Perguntas à IA** — qualquer pergunta vai para o Google Gemini (modelo `gemini-3-flash-preview`, plano gratuito, sem cartão); a resposta aparece em destaque e é lida em voz alta. A OpenAI (`gpt-4o-mini`) continua como fallback, só se a chave do Gemini não estiver configurada.
 - **Calculadora por voz** — diga, por exemplo, "somar 2 mais 3", "10 menos 4", "3 vezes 4" ou "10 dividir 2".
-- **Tocar música direto no app** — peça "tocar música Garota de Ipanema" e ela toca ali mesmo, no tocador embutido do YouTube (sem precisar de login). Pedir outra música para a anterior e toca a nova. Se preferir ouvir fora do app, os botões "Abrir no YouTube" e "Abrir no Spotify" ficam visíveis junto ao tocador.
+- **Tocar música direto no app** — peça "tocar música Garota de Ipanema" e ela toca ali mesmo, no tocador embutido do YouTube (sem precisar de login). Pedir outra música para a anterior e toca a nova. Se preferir ouvir fora do app, os botões "Abrir no YouTube" e "Abrir no Spotify" ficam visíveis junto ao tocador. O servidor resolve a busca num videoId (rota `/buscar`), porque o YouTube não aceita mais busca por lista no tocador.
 - **Respostas faladas** — tudo o que ele responde também é lido em voz alta, em português.
 
 O reconhecimento de voz funciona no Chrome e no Edge. Em outros navegadores, o botão de microfone fica desabilitado e aparece um aviso.
@@ -49,7 +49,7 @@ E abra no navegador:
 http://localhost:5000
 ```
 
-O servidor serve a página e responde às perguntas da IA na rota `/ai`.
+O servidor serve a página e responde às perguntas da IA na rota `/ai`, e resolve a busca de música num videoId na rota `/buscar`.
 
 ## Testes
 
