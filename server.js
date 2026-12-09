@@ -5,6 +5,7 @@ import dotenv from "dotenv";
 import OpenAI from "openai";
 import path from "path";
 import { fileURLToPath } from "url";
+import { consultarGemini, provedorIA } from "./ia.js";
 
 dotenv.config();
 
@@ -19,25 +20,52 @@ app.use(express.json());
 // Arquivos que começam com "." (como o .env) não são servidos.
 app.use(express.static(__dirname));
 
-const client = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
+// Cliente da OpenAI, criado só se o fallback for usado (lazy).
+let clienteOpenAI = null;
+function obterClienteOpenAI() {
+  if (!clienteOpenAI) {
+    clienteOpenAI = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  }
+  return clienteOpenAI;
+}
 
-// Rota para consultar IA
+// Rota para consultar IA — contrato: GET /ai?question=... devolve
+// { answer } ou, em caso de erro, 500 com { error: "Erro ao consultar IA" }.
+// O provedor é o Google Gemini (plano gratuito, modelo gemini-2.0-flash)
+// quando GEMINI_API_KEY existe; sem ela, usa a OpenAI (gpt-4o-mini) se
+// OPENAI_API_KEY existir; sem nenhuma das duas, devolve o erro amigável.
 app.get("/ai", async (req, res) => {
   try {
     const question = req.query.question || "Olá!";
-    const response = await client.chat.completions.create({
-      model: "gpt-4o-mini",
-      messages: [{ role: "user", content: question }],
+    const provedor = provedorIA({
+      geminiKey: process.env.GEMINI_API_KEY,
+      openaiKey: process.env.OPENAI_API_KEY,
     });
-
-    res.json({ answer: response.choices[0].message.content });
+    let answer;
+    if (provedor === "gemini") {
+      answer = await consultarGemini(question, process.env.GEMINI_API_KEY);
+    } else if (provedor === "openai") {
+      const response = await obterClienteOpenAI().chat.completions.create({
+        model: "gpt-4o-mini",
+        messages: [{ role: "user", content: question }],
+      });
+      answer = response.choices[0].message.content;
+    } else {
+      throw new Error("Nenhuma chave de IA configurada (GEMINI_API_KEY ou OPENAI_API_KEY)");
+    }
+    res.json({ answer });
   } catch (err) {
-    console.error("Erro na API da OpenAI:", err);
+    console.error("Erro ao consultar IA:", err);
     res.status(500).json({ error: "Erro ao consultar IA" });
   }
 });
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`Servidor rodando em http://localhost:${PORT}`));
+
+// Só escuta quando executado direto (node server.js). Importado pelos
+// testes, o app pode ser usado sem subir o servidor.
+if (process.argv[1] === __filename) {
+  app.listen(PORT, () => console.log(`Servidor rodando em http://localhost:${PORT}`));
+}
+
+export { app };

@@ -1,6 +1,6 @@
 # Voice Music Assistant
 
-Assistente de voz e música em português, feito com JavaScript, Node.js e a API da OpenAI.
+Assistente de voz e música em português, feito com JavaScript, Node.js e a API gratuita do Google Gemini.
 
 Fale com o assistente (ou digite o nome de uma música) e ele responde em voz alta, em português.
 
@@ -16,7 +16,7 @@ Tudo acontece em um único campo: digite ou fale — o assistente entende o que 
 
 - **Campo único com microfone ao vivo** — pergunte qualquer coisa à IA, peça uma música ("tocar Garota de Ipanema") ou faça uma conta ("quanto é 5 mais 3", "10 / 2"). O microfone escreve o que você fala no campo em tempo real e envia sozinho quando você termina de falar.
 - **Esfera tecnológica** — um campo de energia animado (partículas em órbita, linhas de campo magnético e pulsos), que mostra o estado do assistente: parada, ouvindo, pensando ou respondendo.
-- **Perguntas à IA** — qualquer pergunta vai para a OpenAI (modelo `gpt-4o-mini`); a resposta aparece em destaque e é lida em voz alta.
+- **Perguntas à IA** — qualquer pergunta vai para o Google Gemini (modelo `gemini-2.0-flash`, plano gratuito, sem cartão); a resposta aparece em destaque e é lida em voz alta. A OpenAI (`gpt-4o-mini`) continua como fallback, só se a chave do Gemini não estiver configurada.
 - **Calculadora por voz** — diga, por exemplo, "somar 2 mais 3", "10 menos 4", "3 vezes 4" ou "10 dividir 2".
 - **Tocar música direto no app** — peça "tocar música Garota de Ipanema" e ela toca ali mesmo, no tocador embutido do YouTube (sem precisar de login). Pedir outra música para a anterior e toca a nova. Se preferir ouvir fora do app, os botões "Abrir no YouTube" e "Abrir no Spotify" ficam visíveis junto ao tocador.
 - **Respostas faladas** — tudo o que ele responde também é lido em voz alta, em português.
@@ -29,11 +29,13 @@ O reconhecimento de voz funciona no Chrome e no Edge. Em outros navegadores, o b
 npm install
 ```
 
-Crie um arquivo `.env` na raiz do projeto com a sua chave da OpenAI (veja o `.env.example`):
+Crie um arquivo `.env` na raiz do projeto com a sua chave gratuita do Google Gemini (crie em https://aistudio.google.com/apikey — não precisa de cartão; veja o `.env.example`):
 
 ```
-OPENAI_API_KEY=sua_chave_aqui
+GEMINI_API_KEY=sua_chave_aqui
 ```
+
+Sem a chave do Gemini, o servidor usa a OpenAI (`OPENAI_API_KEY`) como fallback, se ela estiver configurada.
 
 Depois, suba o servidor:
 
@@ -55,11 +57,11 @@ O servidor serve a página e responde às perguntas da IA na rota `/ai`.
 npm test
 ```
 
-Os testes usam o test runner nativo do Node e cobrem a calculadora por voz (`calcular.js`), o roteamento do campo único (`rotear.js`), o envio digitado (`test/digitacao.test.js`) e o tocador embutido (`test/player.test.js`).
+Os testes usam o test runner nativo do Node e cobrem a calculadora por voz (`calcular.js`), o roteamento do campo único (`rotear.js`), o envio digitado (`test/digitacao.test.js`), o tocador embutido (`test/player.test.js`) e o provedor de IA (`test/ia.test.js` — caminho do Gemini com fetch falso e a rota `/ai`).
 
 ## Tecnologias
 
 - Node.js + Express (servidor)
-- OpenAI API (`gpt-4o-mini`)
+- Google Gemini API (`gemini-2.0-flash`, plano gratuito), com fallback para a OpenAI API (`gpt-4o-mini`)
 - Web Speech API (reconhecimento de voz e síntese de fala, em pt-BR)
 - HTML, CSS e JavaScript puro (frontend)
