@@ -17,16 +17,38 @@ export const INSTRUCAO_RESPOSTA =
 // a mensagem genérica de erro.
 export const FRASE_FALLBACK = "Desculpe, não entendi a sua pergunta";
 
-// Modelo principal: gemini-3-flash-preview — o modelo Flash atual da
-// geração 3 na v1beta, confirmado na documentação oficial
+// Cadeia de modelos do Gemini (plano gratuito): o modelo principal é
+// gemini-3-flash-preview — o modelo Flash atual da geração 3 na v1beta,
+// confirmado na documentação oficial
 // (https://ai.google.dev/gemini-api/docs/models) e num teste ao vivo
 // relatado no fórum do Google AI Dev. O nome gemini-3.0-flash não
 // existe na v1beta (404) e o gemini-2.0-flash foi descontinuado.
-// Modelo reserva (estável): gemini-3.8-flash — tentado só quando o
-// principal devolve 404, para o app não parar se o Google renomear
-// o modelo principal de novo.
-export const GEMINI_MODEL = "gemini-3-flash-preview";
-export const GEMINI_MODELO_RESERVA = "gemini-3.8-flash";
+// Cada modelo tem a sua própria cota diária no Free Tier (20
+// requisições/dia por modelo, erro 429 RESOURCE_EXHAUSTED) — por isso,
+// quando um modelo esgota a cota (429) ou não existe mais (404), o
+// próximo da cadeia é tentado e o primeiro que responder vence. Ordem
+// pela chance de funcionar com uma chave nova: gemini-3.8-flash é o
+// Flash atual estável; gemini-3.5-flash-lite é o leve da geração 3
+// (o Google recomenda ele no lugar do 2.5-flash-lite, que devolve 404
+// "no longer available to new users" para chaves novas); gemma-3-27b-it
+// é de outra família (Gemma, pesos abertos), com cota própria;
+// gemini-2.5-flash-lite fecha a cadeia — provavelmente 404 para chave
+// nova, mas não custa nada tentar por último.
+export const GEMINI_MODELOS = [
+  "gemini-3-flash-preview",
+  "gemini-3.8-flash",
+  "gemini-3.5-flash-lite",
+  "gemma-3-27b-it",
+  "gemini-2.5-flash-lite",
+];
+export const GEMINI_MODEL = GEMINI_MODELOS[0];
+export const GEMINI_MODELO_RESERVA = GEMINI_MODELOS[GEMINI_MODELOS.length - 1];
+
+// Status em que vale tentar o próximo modelo da cadeia: 404 (modelo
+// não encontrado), 429 (cota diária esgotada) e 503 (modelo
+// sobrecarregado no momento). Outros erros (401, 500) são problema da
+// chave ou do serviço, não do modelo — não adianta trocar de modelo.
+const STATUS_TENTAR_PROXIMO_MODELO = new Set([404, 429, 503]);
 
 function urlGemini(modelo) {
   return `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`;
@@ -70,18 +92,25 @@ async function erroGemini(resposta) {
 
 // Pergunta ao Gemini e devolve o texto da resposta.
 // fetchImpl existe para os testes passarem um fetch falso.
-// Se o modelo principal devolver 404 (não encontrado), tenta uma vez
-// o modelo reserva; outros erros (401, 429, 500) não tentam de novo.
+// Percorre a cadeia de modelos (GEMINI_MODELOS): quando um modelo
+// devolve 404, 429 ou 503, tenta o próximo; o primeiro que responder
+// com sucesso vence e o nome dele é registrado no log do servidor
+// (para conferir no Render qual modelo respondeu). Outros erros
+// (401, 500) não tentam de novo: são problema da chave ou do serviço.
+// Se nenhum modelo responder, lança o erro do último tentado.
 export async function consultarGemini(pergunta, chave, fetchImpl = globalThis.fetch) {
-  const respostaPrincipal = await perguntarAoModelo(GEMINI_MODEL, pergunta, chave, fetchImpl);
-  if (respostaPrincipal.ok) return extrairTexto(await respostaPrincipal.json());
-  if (respostaPrincipal.status !== 404) throw await erroGemini(respostaPrincipal);
-  const respostaReserva = await perguntarAoModelo(
-    GEMINI_MODELO_RESERVA,
-    pergunta,
-    chave,
-    fetchImpl,
-  );
-  if (!respostaReserva.ok) throw await erroGemini(respostaReserva);
-  return extrairTexto(await respostaReserva.json());
+  let ultimoErro = null;
+  for (const modelo of GEMINI_MODELOS) {
+    const resposta = await perguntarAoModelo(modelo, pergunta, chave, fetchImpl);
+    if (resposta.ok) {
+      console.log(`IA respondeu com o modelo ${modelo}`);
+      return extrairTexto(await resposta.json());
+    }
+    if (!STATUS_TENTAR_PROXIMO_MODELO.has(resposta.status)) {
+      throw await erroGemini(resposta);
+    }
+    console.warn(`Modelo ${modelo} falhou (${resposta.status}); tentando o próximo.`);
+    ultimoErro = await erroGemini(resposta);
+  }
+  throw ultimoErro;
 }

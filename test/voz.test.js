@@ -58,4 +58,44 @@ describe("resposta da IA falada em voz alta", () => {
     sinteseVoz.terminarFala();
     sinteseVoz.terminarAutomatico = true;
   });
+
+  it("fala com a voz padrão quando não há nenhuma voz instalada", async () => {
+    // Navegador sem vozes (ex.: Chrome sem TTS): o app não desiste da
+    // fala — chama speak() com o idioma pt-BR e a voz padrão do sistema.
+    const vozesOriginais = sinteseVoz.getVoices;
+    sinteseVoz.getVoices = () => [];
+    try {
+      const falasAntes = sinteseVoz.falas.length;
+      campo.value = "qual é a capital do Brasil?";
+      enviarBtn.click();
+      await esperar(200);
+      assert.equal(sinteseVoz.falas.length, falasAntes + 1);
+      const fala = sinteseVoz.falas[sinteseVoz.falas.length - 1];
+      assert.equal(fala.text, "resposta de teste");
+      assert.equal(fala.lang, "pt-BR");
+      assert.equal(fala.voice, undefined);
+    } finally {
+      sinteseVoz.getVoices = vozesOriginais;
+    }
+  });
+
+  it("fala com a voz padrão quando só há voz em outro idioma", async () => {
+    // Só voz em inglês instalada: nenhuma voz pt-BR para escolher, mas
+    // a fala sai mesmo assim com a voz padrão e o idioma pt-BR.
+    const vozesOriginais = sinteseVoz.getVoices;
+    sinteseVoz.getVoices = () => [{ lang: "en-US", name: "English voice" }];
+    try {
+      const falasAntes = sinteseVoz.falas.length;
+      campo.value = "qual é a capital do Brasil?";
+      enviarBtn.click();
+      await esperar(200);
+      assert.equal(sinteseVoz.falas.length, falasAntes + 1);
+      const fala = sinteseVoz.falas[sinteseVoz.falas.length - 1];
+      assert.equal(fala.text, "resposta de teste");
+      assert.equal(fala.lang, "pt-BR");
+      assert.equal(fala.voice, undefined);
+    } finally {
+      sinteseVoz.getVoices = vozesOriginais;
+    }
+  });
 });

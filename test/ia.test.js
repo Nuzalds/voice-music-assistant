@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { consultarGemini, provedorIA, GEMINI_MODEL, GEMINI_MODELO_RESERVA, FRASE_FALLBACK } from "../ia.js";
+import { consultarGemini, provedorIA, GEMINI_MODEL, GEMINI_MODELO_RESERVA, GEMINI_MODELOS, FRASE_FALLBACK } from "../ia.js";
 
 // Chave falsa, só para os testes — nunca uma chave real.
 const CHAVE_FALSA = "chave-falsa-de-teste";
@@ -61,34 +61,89 @@ describe("consultarGemini", () => {
     assert.equal(await consultarGemini("oi", CHAVE_FALSA, fetchFalso), "Olá, tudo bem?");
   });
 
-  it("tenta o modelo reserva quando o principal devolve 404", async () => {
+  it("a cadeia começa no modelo principal e termina no modelo reserva", () => {
+    assert.equal(GEMINI_MODELOS[0], GEMINI_MODEL);
+    assert.equal(GEMINI_MODEL, "gemini-3-flash-preview");
+    assert.equal(GEMINI_MODELO_RESERVA, GEMINI_MODELOS[GEMINI_MODELOS.length - 1]);
+    assert.ok(GEMINI_MODELOS.includes("gemini-3.8-flash"));
+    assert.ok(GEMINI_MODELOS.includes("gemini-3.5-flash-lite"));
+    assert.ok(GEMINI_MODELOS.includes("gemma-3-27b-it"));
+  });
+
+  it("registra no log qual modelo respondeu", async () => {
+    const linhas = [];
+    const logOriginal = console.log;
+    console.log = (msg) => linhas.push(String(msg));
+    try {
+      await consultarGemini("oi", CHAVE_FALSA, async () => respostaGemini("Oi!"));
+    } finally {
+      console.log = logOriginal;
+    }
+    assert.ok(linhas.some((linha) => linha.includes(GEMINI_MODEL)));
+  });
+
+  it("tenta o próximo modelo quando o principal devolve 404", async () => {
     const chamadas = [];
     const fetchFalso = async (url) => {
       chamadas.push(url);
       if (url.includes(`models/${GEMINI_MODEL}:generateContent`)) {
         return { ok: false, status: 404, text: async () => "modelo não encontrado" };
       }
-      return respostaGemini("Resposta do modelo reserva.");
+      return respostaGemini("Resposta do próximo modelo.");
     };
     const texto = await consultarGemini("oi", CHAVE_FALSA, fetchFalso);
-    assert.equal(texto, "Resposta do modelo reserva.");
+    assert.equal(texto, "Resposta do próximo modelo.");
     assert.equal(chamadas.length, 2);
-    assert.match(chamadas[1], new RegExp(`models/${GEMINI_MODELO_RESERVA}:generateContent`));
+    assert.match(chamadas[1], new RegExp(`models/${GEMINI_MODELOS[1]}:generateContent`));
   });
 
-  it("lança erro quando o modelo reserva também devolve 404", async () => {
-    const fetchFalso = async () => ({
-      ok: false,
-      status: 404,
-      text: async () => "modelo não encontrado",
-    });
+  it("tenta o próximo modelo quando o principal devolve 429 (cota esgotada)", async () => {
+    const chamadas = [];
+    const fetchFalso = async (url) => {
+      chamadas.push(url);
+      if (url.includes(`models/${GEMINI_MODEL}:generateContent`)) {
+        return { ok: false, status: 429, text: async () => "cota esgotada" };
+      }
+      return respostaGemini("Resposta do próximo modelo.");
+    };
+    const texto = await consultarGemini("oi", CHAVE_FALSA, fetchFalso);
+    assert.equal(texto, "Resposta do próximo modelo.");
+    assert.equal(chamadas.length, 2);
+    assert.match(chamadas[1], new RegExp(`models/${GEMINI_MODELOS[1]}:generateContent`));
+  });
+
+  it("percorre a cadeia em ordem até um modelo responder (404, depois 429)", async () => {
+    const chamadas = [];
+    const fetchFalso = async (url) => {
+      chamadas.push(url);
+      if (url.includes(`models/${GEMINI_MODELOS[0]}:generateContent`)) {
+        return { ok: false, status: 404, text: async () => "modelo não encontrado" };
+      }
+      if (url.includes(`models/${GEMINI_MODELOS[1]}:generateContent`)) {
+        return { ok: false, status: 429, text: async () => "cota esgotada" };
+      }
+      return respostaGemini("Resposta do terceiro modelo.");
+    };
+    const texto = await consultarGemini("oi", CHAVE_FALSA, fetchFalso);
+    assert.equal(texto, "Resposta do terceiro modelo.");
+    assert.equal(chamadas.length, 3);
+    assert.match(chamadas[2], new RegExp(`models/${GEMINI_MODELOS[2]}:generateContent`));
+  });
+
+  it("lança erro quando todos os modelos devolvem 404", async () => {
+    const chamadas = [];
+    const fetchFalso = async (url) => {
+      chamadas.push(url);
+      return { ok: false, status: 404, text: async () => "modelo não encontrado" };
+    };
     await assert.rejects(
       () => consultarGemini("oi", CHAVE_FALSA, fetchFalso),
       /Gemini retornou 404/,
     );
+    assert.equal(chamadas.length, GEMINI_MODELOS.length);
   });
 
-  it("não tenta o modelo reserva quando o erro não é 404", async () => {
+  it("lança erro quando todos os modelos devolvem 429", async () => {
     const chamadas = [];
     const fetchFalso = async (url) => {
       chamadas.push(url);
@@ -97,6 +152,19 @@ describe("consultarGemini", () => {
     await assert.rejects(
       () => consultarGemini("oi", CHAVE_FALSA, fetchFalso),
       /Gemini retornou 429/,
+    );
+    assert.equal(chamadas.length, GEMINI_MODELOS.length);
+  });
+
+  it("não tenta o próximo modelo quando o erro não é 404, 429 nem 503", async () => {
+    const chamadas = [];
+    const fetchFalso = async (url) => {
+      chamadas.push(url);
+      return { ok: false, status: 401, text: async () => "chave inválida" };
+    };
+    await assert.rejects(
+      () => consultarGemini("oi", CHAVE_FALSA, fetchFalso),
+      /Gemini retornou 401/,
     );
     assert.equal(chamadas.length, 1);
   });
