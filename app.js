@@ -274,15 +274,75 @@ function pararMicrofone() {
 }
 
 micBtn.addEventListener("click", () => {
-  // Se uma música pedida antes ficou bloqueada aguardando play, este
-  // toque é um gesto novo: tenta tocar de novo antes de ligar o microfone.
-  if (autoplayPendente) tentarTocar();
+  // Este toque é um gesto: tenta desbloquear o áudio do tocador — a
+  // música pedida por voz chega fora do gesto, então o som precisa já
+  // estar liberado (ou começar mudo e ganhar som ao tocar).
+  desbloquearAudio();
   if (ouvindo) {
     pararMicrofone();
   } else {
     ligarMicrofone();
   }
 });
+
+// ---------------------------------------------------------------------------
+// Limpeza de texto: a resposta da IA pode vir com markdown ou código, e a
+// voz NUNCA pode ler símbolos — nada de asterisco, crase, cerquilha,
+// colchetes, chaves, barras, underline ou código. Duas limpezas:
+//   - limparParaExibir: tira a sintaxe e mantém as palavras (a tela mostra
+//     texto limpo e legível, sem markdown cru).
+//   - limparParaFala: além disso, tira blocos e trechos de código e todo
+//     símbolo que não faz parte da fala normal — só sobram palavras e
+//     pontuação comum. Se não sobrar nada, devolve "" (o chamador usa a
+//     frase de fallback).
+// ---------------------------------------------------------------------------
+
+function limparParaExibir(texto) {
+  let limpo = String(texto ?? "");
+  // Blocos de código cercados: tira as cercas e o idioma, mantém o texto.
+  limpo = limpo.replace(/```[^\n]*\n?([\s\S]*?)```/g, "$1");
+  // Código em linha: tira as crases, mantém as palavras.
+  limpo = limpo.replace(/`([^`]+)`/g, "$1");
+  // Imagens: mantém o texto alternativo (ou some se não houver).
+  limpo = limpo.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
+  // Links: mantém só o texto do link.
+  limpo = limpo.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  // Negrito/itálico/tachado: tira os marcadores, mantém as palavras.
+  limpo = limpo.replace(/(\*\*|__)(.*?)\1/g, "$2");
+  limpo = limpo.replace(/(\*|_)(.*?)\1/g, "$2");
+  limpo = limpo.replace(/~~(.*?)~~/g, "$1");
+  // Títulos: tira as cerquilhas do começo da linha.
+  limpo = limpo.replace(/^#{1,6}\s+/gm, "");
+  // Citações e marcadores de lista: tira o símbolo, mantém o texto.
+  limpo = limpo.replace(/^\s*>\s?/gm, "");
+  limpo = limpo.replace(/^\s*[-*+]\s+/gm, "");
+  limpo = limpo.replace(/^\s*\d+[.)]\s+/gm, "");
+  // Linhas de separação (---, ***) e tags HTML.
+  limpo = limpo.replace(/^\s*([-*_]){3,}\s*$/gm, "");
+  limpo = limpo.replace(/<[^>]+>/g, " ");
+  // Espaços demais e quebras demais.
+  limpo = limpo.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n");
+  return limpo.trim();
+}
+
+function limparParaFala(texto) {
+  let limpo = String(texto ?? "");
+  // Blocos de código: fora por inteiro — código nunca é lido.
+  limpo = limpo.replace(/```[\s\S]*?```/g, " ");
+  // Código em linha: fora por inteiro (com o conteúdo).
+  limpo = limpo.replace(/`[^`]*`/g, " ");
+  // Markdown que sobrou (links, imagens, negrito, títulos, listas).
+  limpo = limparParaExibir(limpo);
+  // URLs soltas: fora por inteiro (a voz leria "h t t p s ...").
+  limpo = limpo.replace(/https?:\/\/[^\s)]+/gi, " ");
+  // Emojis e símbolos gráficos: fora.
+  limpo = limpo.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu, " ");
+  // Símbolos que a voz leria como caracteres: fora. Só ficam letras
+  // (com acento), números, espaços e pontuação comum de frase.
+  limpo = limpo.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ0-9\s.,!?:;]/g, " ");
+  limpo = limpo.replace(/\s+/g, " ").trim();
+  return limpo;
+}
 
 // Falar (com voz em português; cancela a fala anterior para não embolar).
 // No iPhone/Safari a síntese tem três armadilhas: as vozes em pt-BR só
@@ -292,12 +352,49 @@ micBtn.addEventListener("click", () => {
 // nova — por isso espera ~100 ms depois de cancelar; e falas longas
 // podem pausar sozinhas no iOS — por isso a síntese é retomada sozinha
 // de tempos em tempos até terminar.
+// Cada fala tem um número (geração): uma fala nova invalida a anterior.
+// Sem isso, o setTimeout de 100 ms de uma fala antiga ainda falava depois
+// que outra pergunta chegava — era assim que as respostas se juntavam.
+// O intervalo de retomada tem prazo máximo e morre sozinho em todos os
+// caminhos (fim, erro, cancelamento, reset): se o onend nunca disparar
+// no iOS, ele não fica rodando para sempre e nunca reativa a voz sozinho.
+// Exposto em zazaTeste só para os testes conferirem que não há fala ativa.
+let idFala = 0;
+let timeoutFala = null;
 let intervaloResumoVoz = null;
+let timeoutFimFala = null;
+
+export const zazaTeste = {
+  // Tempo máximo de espera pela IA (o Render gratuito dorme e a primeira
+  // pergunta pode demorar ~1 min para acordar). Os testes encurtam.
+  tempoMaximoIAMs: 60000,
+  falaAtiva: () => timeoutFala !== null || intervaloResumoVoz !== null,
+};
 
 function pararResumoVoz() {
   if (intervaloResumoVoz !== null) {
     clearInterval(intervaloResumoVoz);
     intervaloResumoVoz = null;
+  }
+  if (timeoutFimFala !== null) {
+    clearTimeout(timeoutFimFala);
+    timeoutFimFala = null;
+  }
+}
+
+// Para TUDO que tem a ver com fala: invalida falas agendadas, limpa os
+// timers do resumo e cancela a síntese. Usado pelo Reset e por falar().
+function pararFalaAgora() {
+  idFala++;
+  if (timeoutFala !== null) {
+    clearTimeout(timeoutFala);
+    timeoutFala = null;
+  }
+  pararResumoVoz();
+  try {
+    window.speechSynthesis?.cancel();
+  } catch {
+    // Voz indisponível; nada a cancelar.
   }
 }
 
@@ -317,31 +414,65 @@ if (window.speechSynthesis?.addEventListener) {
 }
 
 function falar(texto, aoTerminar) {
-  output.innerText = texto;
+  // A voz só lê palavras limpas: nunca símbolos, markdown ou código. Se
+  // não sobrar nada depois da limpeza, fala a frase de fallback.
+  const limpo = limparParaFala(texto);
+  const textoFinal = limpo || "Desculpe, não entendi a sua pergunta";
+  output.innerText = textoFinal;
   const synth = window.speechSynthesis;
-  if (!synth) return;
+  const minhaFala = ++idFala;
   pararResumoVoz();
-  const utter = new SpeechSynthesisUtterance(texto);
+  if (timeoutFala !== null) {
+    clearTimeout(timeoutFala);
+    timeoutFala = null;
+  }
+  if (!synth) {
+    // Sem voz no navegador, a resposta fica só no texto — mas a esfera
+    // volta ao estado parada (antes ficava presa em "respondendo").
+    if (aoTerminar) aoTerminar();
+    return;
+  }
+  const utter = new SpeechSynthesisUtterance(textoFinal);
   utter.lang = "pt-BR";
   const vozes = typeof synth.getVoices === "function" ? synth.getVoices() : [];
   const vozPtBr = vozes.find((v) => (v.lang || "").toLowerCase().startsWith("pt-br"));
   if (vozPtBr) utter.voice = vozPtBr;
   utter.onend = () => {
+    if (minhaFala !== idFala) return;
     pararResumoVoz();
     if (aoTerminar) aoTerminar();
   };
   utter.onerror = () => {
+    if (minhaFala !== idFala) return;
     pararResumoVoz();
     if (aoTerminar) aoTerminar();
   };
   synth.cancel();
-  setTimeout(() => {
+  timeoutFala = setTimeout(() => {
+    timeoutFala = null;
+    if (minhaFala !== idFala) return;
+    // Retoma a fala se ela pausar sozinha no iOS — mas com prazo máximo
+    // (pelo tamanho do texto, entre 20 s e 2 min) e com uma checagem a
+    // cada 5 s: se a síntese não está mais falando nem pausada, acabou
+    // (cobre o onend que nunca dispara no iOS) e o intervalo morre.
+    const duracaoMaximaMs = Math.min(120000, Math.max(20000, textoFinal.length * 250));
     intervaloResumoVoz = setInterval(() => {
+      if (minhaFala !== idFala) {
+        pararResumoVoz();
+        return;
+      }
+      if (!synth.speaking && !synth.paused) {
+        pararResumoVoz();
+        return;
+      }
       if (synth.paused) synth.resume();
     }, 5000);
+    timeoutFimFala = setTimeout(pararResumoVoz, duracaoMaximaMs);
     synth.speak(utter);
     setTimeout(() => {
-      if (synth.paused) synth.resume();
+      // Só retoma se ainda estiver falando e pausada: depois do fim
+      // (onend), speaking é falso e nada deve recomeçar sozinho.
+      if (minhaFala === idFala && synth.speaking && synth.paused) synth.resume();
     }, 250);
   }, 100);
 }
@@ -353,17 +484,38 @@ const API_BASE = (window.location.hostname === 'localhost' || window.location.ho
   ? 'http://localhost:5000'
   : 'https://voice-music-assistant.onrender.com';
 
-// Consultar IA
-async function consultarIA(texto) {
+// Consultar IA — com tempo máximo: o backend gratuito dorme após 15 min
+// sem uso e a primeira pergunta pode demorar ~1 min para acordar; sem
+// timeout o fetch ficava pendurado e o app parecia travado. Se demorar
+// demais, avisa com uma mensagem amigável (e a segunda tentativa já
+// encontra o serviço acordado). Sem resposta usável (erro ou resposta
+// vazia), devolve a frase de fallback — nunca silêncio e nunca a
+// mensagem genérica de erro.
+async function consultarIA(texto, signalExterno) {
   output.innerText = "Pensando...";
+  const controle = new AbortController();
+  const tempoEsgotado = setTimeout(() => controle.abort(), zazaTeste.tempoMaximoIAMs);
+  const aoAbortarExterno = () => controle.abort();
+  signalExterno?.addEventListener("abort", aoAbortarExterno, { once: true });
   try {
-    const response = await fetch(`${API_BASE}/ai?question=${encodeURIComponent(texto)}`);
+    const response = await fetch(`${API_BASE}/ai?question=${encodeURIComponent(texto)}`, {
+      signal: controle.signal,
+    });
     if (!response.ok) throw new Error("Erro na requisição");
     const data = await response.json();
-    return data.answer;
+    const resposta = (data?.answer || "").trim();
+    return resposta || "Desculpe, não entendi a sua pergunta";
   } catch (err) {
     console.error(err);
-    return "Não consegui obter resposta da IA (backend não configurado).";
+    // Abortado pelo nosso tempo máximo (e não por uma pergunta nova):
+    // a Zaza está acordando; pede para tentar de novo.
+    if (err?.name === "AbortError" && !signalExterno?.aborted) {
+      return "A Zaza demorou demais para responder. Toque em Enviar de novo em instantes.";
+    }
+    return "Desculpe, não entendi a sua pergunta";
+  } finally {
+    clearTimeout(tempoEsgotado);
+    signalExterno?.removeEventListener("abort", aoAbortarExterno);
   }
 }
 
@@ -380,6 +532,7 @@ async function consultarIA(texto) {
 let tocadorYT = null;
 let tocadorPronto = false;
 let musicaAtual = "";
+let musicaCarregada = false;
 let apiYouTubePromise = null;
 
 function carregarApiYouTube() {
@@ -397,15 +550,31 @@ function carregarApiYouTube() {
 }
 
 // Autoplay: a música deve começar a tocar sozinha quando pedida, sem
-// apertar play. O navegador (principalmente o Safari do iPhone) pode
-// bloquear o som se a tentativa ficar longe do toque da usuária: por
-// isso o tocador já nasce pronto e o play é pedido logo ao carregar a
-// busca. Se o navegador pausar mesmo assim, tenta de novo duas vezes;
-// se continuar bloqueado, mostra o botão "Tocar" — o tocador nunca fica
-// parado sem forma de tocar.
+// apertar play. O navegador (principalmente o Safari do iPhone) só deixa
+// um vídeo começar COM SOM dentro do toque da usuária — e o pedido por
+// voz chega fora do gesto, quando a transcrição termina. Por isso o
+// tocador começa sempre MUDO: tocar mudo é permitido a qualquer momento,
+// até fora do gesto. Quando o vídeo começa a tocar de verdade (estado 1),
+// o som volta sozinho. Se o iPhone não deixar tirar o mudo, o botão
+// "Tocar" aparece — um toque nele é um gesto, então sempre funciona.
 let autoplayPendente = false;
 let tentativasAutoplay = 0;
 const MAX_TENTATIVAS_AUTOPLAY = 2;
+let idMusica = 0;
+let tocadorTocando = false;
+
+// Desbloqueia o áudio dentro do gesto da usuária (toque no microfone):
+// começa a tocar mudo o que já estiver carregado, para o som já estar
+// liberado quando a música pedida por voz chegar.
+function desbloquearAudio() {
+  if (!tocadorYT || !tocadorPronto || tocadorTocando || !musicaCarregada) return;
+  try {
+    tocadorYT.mute();
+    tocadorYT.playVideo();
+  } catch {
+    // O tocador não está pronto para tocar; o botão "Tocar" cobre.
+  }
+}
 
 function mostrarBotaoTocar() {
   tocarBtn.style.display = "block";
@@ -418,6 +587,10 @@ function esconderBotaoTocar() {
 function tentarTocar() {
   if (!tocadorYT || !tocadorPronto) return;
   try {
+    // Começa mudo: tocar mudo é permitido a qualquer momento, até fora
+    // do gesto (pedido por voz). O som volta quando o vídeo começa a
+    // tocar de verdade (estado 1).
+    tocadorYT.mute();
     tocadorYT.playVideo();
   } catch {
     mostrarBotaoTocar();
@@ -435,8 +608,30 @@ function aoMudarEstadoPlayer(evento) {
   // Estados do YouTube: 1 = tocando, 2 = pausado, 5 = em espera
   // (vídeo carregado, parado).
   if (estado === 1) {
+    tocadorTocando = true;
+    const eraAutoplay = autoplayPendente;
     autoplayPendente = false;
-    esconderBotaoTocar();
+    if (eraAutoplay) {
+      // O vídeo começou a tocar: devolve o som. Se o iPhone não deixar
+      // tirar o mudo, o botão "Tocar" aparece (um toque nele é um gesto
+      // e sempre funciona).
+      try {
+        tocadorYT.unMute();
+      } catch {
+        // Sem unMute, o som fica mudo e o botão cobre.
+      }
+      const minhaMusica = idMusica;
+      setTimeout(() => {
+        if (minhaMusica !== idMusica) return;
+        if (tocadorYT?.isMuted?.()) {
+          mostrarBotaoTocar();
+        } else {
+          esconderBotaoTocar();
+        }
+      }, 300);
+    } else {
+      esconderBotaoTocar();
+    }
     return;
   }
   if (!autoplayPendente) return;
@@ -446,6 +641,7 @@ function aoMudarEstadoPlayer(evento) {
     return;
   }
   if (estado === 2) {
+    tocadorTocando = false;
     tentativasAutoplay += 1;
     if (tentativasAutoplay <= MAX_TENTATIVAS_AUTOPLAY) {
       setTimeout(tentarTocar, 400);
@@ -457,11 +653,16 @@ function aoMudarEstadoPlayer(evento) {
 }
 
 // O botão "Tocar" só aparece se o navegador bloquear o autoplay: um
-// toque nele é um gesto da usuária, então o play sempre funciona.
+// toque nele é um gesto da usuária, então tira o mudo e toca com som.
 tocarBtn.addEventListener("click", () => {
   esconderBotaoTocar();
   autoplayPendente = false;
-  tentarTocar();
+  try {
+    tocadorYT?.unMute();
+    tocadorYT?.playVideo();
+  } catch {
+    mostrarBotaoTocar();
+  }
 });
 
 // Cria o tocador do YouTube (ainda sem vídeo). Ele fica pronto antes da
@@ -479,6 +680,13 @@ function criarTocador() {
     events: {
       onReady: () => {
         tocadorPronto = true;
+        // O tocador nasce mudo: qualquer play pedido depois começa mudo
+        // (sempre permitido) e o som volta quando o vídeo tocar.
+        try {
+          tocadorYT.mute();
+        } catch {
+          // Sem mute, o autoplay com som pode ser bloqueado.
+        }
         tocarBusca();
       },
       onStateChange: aoMudarEstadoPlayer,
@@ -502,19 +710,23 @@ function tocarBusca() {
     // Não havia vídeo tocando; nada a parar.
   }
   tocadorYT.loadPlaylist({ listType: "search", list: musicaAtual });
+  musicaCarregada = true;
   pedirAutoplay();
 }
 
 function usarIframeBusca(musica) {
   // #player ainda é a div original aqui: este caminho só roda quando a API
   // do YouTube não carregou, então nenhum tocador a substituiu.
+  // Sem a API do YouTube, o iframe simples começa mudo (autoplay com
+  // som é bloqueado no iPhone); o som volta pelos controles do YouTube.
   playerEl.innerHTML =
-    `<iframe width="100%" height="200" src="https://www.youtube.com/embed?listType=search&list=${encodeURIComponent(musica)}&autoplay=1" ` +
+    `<iframe width="100%" height="200" src="https://www.youtube.com/embed?listType=search&list=${encodeURIComponent(musica)}&autoplay=1&mute=1" ` +
     `frameborder="0" allow="autoplay; encrypted-media" allowfullscreen></iframe>`;
 }
 
 async function tocarNoApp(musica) {
   musicaAtual = musica;
+  idMusica++;
   playerContainer.style.display = "block";
   tocandoAgora.innerText = `Tocando: ${musica}`;
   youtubeAbrirBtn.onclick = () => {
@@ -560,26 +772,50 @@ async function tocarNoApp(musica) {
 }
 
 // Pergunta para a IA: a esfera entra no estado "pensando", mostra a resposta
-// em destaque e lê em voz alta. Sem backend, mostra a mesma mensagem
-// amigável de "backend não configurado" que consultarIA já devolve.
+// em destaque e lê em voz alta. Cada pergunta tem um número: se outra
+// pergunta chegar enquanto esta ainda está a caminho, a resposta antiga é
+// descartada — a resposta que aparece e é falada é sempre a da última
+// pergunta (era assim que as respostas se juntavam). O botão volta a
+// funcionar e a esfera volta ao estado parada em todos os caminhos.
+let idPergunta = 0;
+let controlePergunta = null;
+
 async function perguntarEsfera(pergunta) {
   const texto = (pergunta || "").trim();
   if (!texto) {
     esferaResposta.innerText = "Digite ou fale uma pergunta no campo.";
     return;
   }
+  const minhaPergunta = ++idPergunta;
+  if (controlePergunta) controlePergunta.abort();
+  controlePergunta = new AbortController();
   definirEstadoEsfera("pensando");
   esferaResposta.innerText = "";
   enviarBtn.disabled = true;
   try {
-    const resposta = await consultarIA(texto);
-    esferaResposta.innerText = resposta;
+    const resposta = await consultarIA(texto, controlePergunta.signal);
+    // Chegou outra pergunta depois desta: descarta esta resposta.
+    if (minhaPergunta !== idPergunta) return;
+    // Se depois da limpeza não sobrar nada falável (a resposta era só
+    // código/símbolos), a tela também mostra o fallback — a resposta
+    // não pode sair como código nem na tela nem na voz. A voz recebe a
+    // resposta ORIGINAL (não a versão exibida): a limpeza de exibição
+    // tira as cercas de código e a de fala precisa delas para saber o
+    // que é código e descartar.
+    const limpa = limparParaExibir(resposta);
+    const falavel = limparParaFala(resposta);
+    const textoFinal = falavel
+      ? limpa
+      : "Desculpe, não entendi a sua pergunta";
+    esferaResposta.innerText = textoFinal;
     // A resposta chegou: o campo fica em branco (o placeholder volta).
     campo.value = "";
     definirEstadoEsfera("respondendo");
-    falar(resposta, () => definirEstadoEsfera("parada"));
+    falar(falavel || "Desculpe, não entendi a sua pergunta", () => {
+      if (minhaPergunta === idPergunta) definirEstadoEsfera("parada");
+    });
   } finally {
-    enviarBtn.disabled = false;
+    if (minhaPergunta === idPergunta) enviarBtn.disabled = false;
   }
 }
 
@@ -618,6 +854,11 @@ campo.addEventListener("keydown", (event) => {
 });
 
 resetBtn.addEventListener("click", () => {
+  // O Reset para TUDO na hora: cancela a fala (e os timers de retomada),
+  // invalida qualquer pergunta da IA a caminho e aborta o fetch dela.
+  pararFalaAgora();
+  idPergunta++;
+  if (controlePergunta) controlePergunta.abort();
   output.innerText = "";
   campo.value = "";
   textoBase = "";

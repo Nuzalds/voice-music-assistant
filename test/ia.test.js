@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { consultarGemini, provedorIA, GEMINI_MODEL, GEMINI_MODELO_RESERVA } from "../ia.js";
+import { consultarGemini, provedorIA, GEMINI_MODEL, GEMINI_MODELO_RESERVA, FRASE_FALLBACK } from "../ia.js";
 
 // Chave falsa, só para os testes — nunca uma chave real.
 const CHAVE_FALSA = "chave-falsa-de-teste";
@@ -44,6 +44,10 @@ describe("consultarGemini", () => {
     assert.equal(chamadas[0].opts.method, "POST");
     const corpo = JSON.parse(chamadas[0].opts.body);
     assert.equal(corpo.contents[0].parts[0].text, "qual é a capital do Brasil?");
+    // A instrução de resposta simples vai como systemInstruction, sem
+    // mudar a pergunta — a voz nunca pode ler símbolos ou código.
+    assert.match(corpo.systemInstruction.parts[0].text, /texto simples/);
+    assert.match(corpo.systemInstruction.parts[0].text, /sem usar markdown/);
   });
 
   it("junta as partes da resposta quando vem mais de uma", async () => {
@@ -109,16 +113,13 @@ describe("consultarGemini", () => {
     );
   });
 
-  it("lança erro quando a resposta não traz texto", async () => {
+  it("devolve texto vazio quando a resposta não traz texto (o servidor vira fallback)", async () => {
     const fetchFalso = async () => ({
       ok: true,
       status: 200,
       json: async () => ({ candidates: [] }),
     });
-    await assert.rejects(
-      () => consultarGemini("oi", CHAVE_FALSA, fetchFalso),
-      /não devolveu texto/,
-    );
+    assert.equal(await consultarGemini("oi", CHAVE_FALSA, fetchFalso), "");
   });
 });
 
@@ -136,6 +137,9 @@ describe("GET /ai", () => {
     globalThis.fetch = async () => {
       if (modoGemini === "erro") {
         return { ok: false, status: 500, text: async () => "falha" };
+      }
+      if (modoGemini === "vazio") {
+        return { ok: true, status: 200, json: async () => ({ candidates: [] }) };
       }
       return respostaGemini("Resposta do Gemini de teste.");
     };
@@ -172,6 +176,14 @@ describe("GET /ai", () => {
     const res = await fetchReal(`${base}/ai?question=oi`);
     assert.equal(res.status, 500);
     assert.deepEqual(await res.json(), { error: "Erro ao consultar IA" });
+    modoGemini = "ok";
+  });
+
+  it("resposta vazia do Gemini vira a frase de fallback falada", async () => {
+    modoGemini = "vazio";
+    const res = await fetchReal(`${base}/ai?question=oi`);
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).answer, FRASE_FALLBACK);
     modoGemini = "ok";
   });
 });

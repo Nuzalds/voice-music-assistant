@@ -27,7 +27,7 @@ function criarElemento() {
   return el;
 }
 
-export function montarStubs({ comYT = false } = {}) {
+export function montarStubs({ comYT = false, respostaIA = "resposta de teste", onReadyAutomatico = true } = {}) {
   // Contexto 2D do canvas: qualquer método vira um no-op.
   const proxyCtx = new Proxy({}, { get: () => () => proxyCtx });
 
@@ -60,6 +60,9 @@ export function montarStubs({ comYT = false } = {}) {
   // guarda os playerVars e dispara onReady como a API real faria.
   // simularEstado(estado) dispara onStateChange (1 = tocando, 2 = pausado,
   // 5 = em espera) para testar o autoplay e o botão de tocar.
+  // mute()/unMute()/isMuted() simulam o som do tocador; com
+  // onReadyAutomatico: false, o onReady não dispara sozinho (o teste
+  // dispara chamando players[0].opts.events.onReady()).
   const ytChamadas = { players: [] };
   if (comYT) {
     class PlayerFalso {
@@ -68,8 +71,10 @@ export function montarStubs({ comYT = false } = {}) {
         this.opts = opts;
         this.playerVars = opts?.playerVars || {};
         this.chamadas = [];
+        this.muted = false;
+        this.falharUnMute = false;
         ytChamadas.players.push(this);
-        setTimeout(() => opts?.events?.onReady?.(), 0);
+        if (onReadyAutomatico) setTimeout(() => opts?.events?.onReady?.(), 0);
       }
       stopVideo() {
         this.chamadas.push("stopVideo");
@@ -79,6 +84,19 @@ export function montarStubs({ comYT = false } = {}) {
       }
       playVideo() {
         this.chamadas.push("playVideo");
+      }
+      mute() {
+        this.muted = true;
+        this.chamadas.push("mute");
+      }
+      unMute() {
+        // Com falharUnMute ligado, o unMute não tira o mudo de verdade —
+        // simula o iPhone recusando tirar o mudo fora do gesto.
+        if (!this.falharUnMute) this.muted = false;
+        this.chamadas.push("unMute");
+      }
+      isMuted() {
+        return this.muted;
       }
       simularEstado(estado) {
         this.opts?.events?.onStateChange?.({ data: estado });
@@ -98,8 +116,14 @@ export function montarStubs({ comYT = false } = {}) {
   // vezes foi cancelada e quantas vezes foi retomada, para testar que a
   // resposta da IA é lida em voz alta em pt-BR. `paused` pode ser ligado
   // pelo teste para simular o iPhone pausando a síntese no meio da fala.
+  // `speaking` diz se há fala em andamento. Com terminarAutomatico: false,
+  // speak() não dispara onend sozinho: o teste encerra a fala com
+  // terminarFala() — simula a fala longa do iPhone, em que o onend pode
+  // demorar ou nunca chegar.
   const sinteseVoz = {
     paused: false,
+    speaking: false,
+    terminarAutomatico: true,
     falas: [],
     cancels: 0,
     resumes: 0,
@@ -108,10 +132,22 @@ export function montarStubs({ comYT = false } = {}) {
     },
     cancel() {
       this.cancels += 1;
+      this.speaking = false;
+      this.paused = false;
     },
     speak(utter) {
       this.falas.push(utter);
-      utter.onend?.();
+      this.speaking = true;
+      this.paused = false;
+      if (this.terminarAutomatico) {
+        this.speaking = false;
+        utter.onend?.();
+      }
+    },
+    terminarFala() {
+      const utter = this.falas[this.falas.length - 1];
+      this.speaking = false;
+      utter?.onend?.();
     },
     resume() {
       this.resumes += 1;
@@ -133,9 +169,17 @@ export function montarStubs({ comYT = false } = {}) {
       this.text = texto;
     }
   };
-  globalThis.fetch = async (url) => {
+  // Fetch falso da IA: devolve a resposta configurada em `respostaIA`
+  // (texto ou função (url, opts) => texto|Promise<texto>). A função
+  // recebe o signal do AbortController, para simular fetch pendurado que
+  // só termina quando abortado (timeout da IA).
+  globalThis.fetch = async (url, opts) => {
     chamadasFetch.push(String(url));
-    return { ok: true, json: async () => ({ answer: "resposta de teste" }) };
+    const resposta = typeof respostaIA === "function" ? await respostaIA(url, opts) : respostaIA;
+    // A função pode devolver o texto da resposta ou um objeto de
+    // resposta inteiro ({ ok, status, json }) para simular erro 500.
+    if (resposta && typeof resposta === "object") return resposta;
+    return { ok: true, json: async () => ({ answer: resposta }) };
   };
 
   return { elementos, chamadasFetch, ytChamadas, sinteseVoz };

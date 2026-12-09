@@ -5,7 +5,7 @@ import dotenv from "dotenv";
 import OpenAI from "openai";
 import path from "path";
 import { fileURLToPath } from "url";
-import { consultarGemini, provedorIA } from "./ia.js";
+import { consultarGemini, provedorIA, INSTRUCAO_RESPOSTA, FRASE_FALLBACK } from "./ia.js";
 
 dotenv.config();
 
@@ -48,12 +48,19 @@ app.get("/ai", async (req, res) => {
     } else if (provedor === "openai") {
       const response = await obterClienteOpenAI().chat.completions.create({
         model: "gpt-4o-mini",
-        messages: [{ role: "user", content: question }],
+        messages: [
+          { role: "system", content: INSTRUCAO_RESPOSTA },
+          { role: "user", content: question },
+        ],
       });
       answer = response.choices[0].message.content;
     } else {
       throw new Error("Nenhuma chave de IA configurada (GEMINI_API_KEY ou OPENAI_API_KEY)");
     }
+    // Resposta vazia (a IA não entendeu / não devolveu texto): vira a
+    // frase de fallback, que o app mostra e FALA em voz alta — nunca
+    // silêncio e nunca a mensagem genérica de erro.
+    if (!answer || !answer.trim()) answer = FRASE_FALLBACK;
     res.json({ answer });
   } catch (err) {
     console.error("Erro ao consultar IA:", err);

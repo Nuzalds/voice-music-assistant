@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/calcular.test.js test/rotear.test.js test/digitacao.test.js test/player.test.js test/ia.test.js test/voz.test.js"
+    "test": "node --test test/calcular.test.js test/rotear.test.js test/digitacao.test.js test/player.test.js test/ia.test.js test/voz.test.js test/limpeza.test.js test/pergunta-nova.test.js test/tempo-ia.test.js test/voz-fantasma.test.js test/fallback.test.js test/autoplay-voz.test.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

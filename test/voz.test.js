@@ -41,13 +41,21 @@ describe("resposta da IA falada em voz alta", () => {
   });
 
   it("retoma a síntese se ela pausar no meio da fala (iPhone)", async () => {
-    sinteseVoz.paused = true;
+    // Fala longa (sem onend automático): a síntese ainda está falando
+    // quando o iPhone pausa — é aí que a retomada de 250 ms entra.
+    sinteseVoz.terminarAutomatico = false;
     const resumesAntes = sinteseVoz.resumes;
     campo.value = "qual é a capital do Brasil?";
     enviarBtn.click();
+    // A fala começa ~100 ms depois do clique; é aí que o iPhone pausa
+    // a síntese no meio — não antes, porque o cancel() limpa a pausa.
+    await esperar(150);
+    sinteseVoz.paused = true;
     // A verificação de pausa roda ~250 ms depois da fala começar.
-    await esperar(450);
+    await esperar(300);
     assert.ok(sinteseVoz.resumes > resumesAntes);
     sinteseVoz.paused = false;
+    sinteseVoz.terminarFala();
+    sinteseVoz.terminarAutomatico = true;
   });
 });
