@@ -31,10 +31,18 @@
 
     <p id="output"></p>
 
-    <div id="music-options" style="display:none;">
-      <p>Escolha onde tocar:</p>
-      <button id="youtube-btn">YouTube</button>
-      <button id="spotify-btn">Spotify</button>
+    <!-- Tocador embutido: a música toca direto no app (YouTube). Pedir outra
+         música para a anterior e toca a nova. Os botões de abrir no YouTube
+         e no Spotify ficam visíveis junto ao tocador para quem preferir
+         ouvir fora do app. -->
+    <div id="player-container" style="display:none;">
+      <div id="player"></div>
+      <p id="tocando-agora"></p>
+      <div id="player-acoes">
+        <p>Prefere ouvir fora do app?</p>
+        <button id="youtube-abrir-btn">Abrir no YouTube</button>
+        <button id="spotify-abrir-btn">Abrir no Spotify</button>
+      </div>
     </div>
 
     <div id="controls">

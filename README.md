@@ -18,7 +18,7 @@ Tudo acontece em um único campo: digite ou fale — o assistente entende o que 
 - **Esfera tecnológica** — um campo de energia animado (partículas em órbita, linhas de campo magnético e pulsos), que mostra o estado do assistente: parada, ouvindo, pensando ou respondendo.
 - **Perguntas à IA** — qualquer pergunta vai para a OpenAI (modelo `gpt-4o-mini`); a resposta aparece em destaque e é lida em voz alta.
 - **Calculadora por voz** — diga, por exemplo, "somar 2 mais 3", "10 menos 4", "3 vezes 4" ou "10 dividir 2".
-- **Tocar música** — peça "tocar música Garota de Ipanema" e escolha ouvir no YouTube ou no Spotify.
+- **Tocar música direto no app** — peça "tocar música Garota de Ipanema" e ela toca ali mesmo, no tocador embutido do YouTube (sem precisar de login). Pedir outra música para a anterior e toca a nova. Se preferir ouvir fora do app, os botões "Abrir no YouTube" e "Abrir no Spotify" ficam visíveis junto ao tocador.
 - **Respostas faladas** — tudo o que ele responde também é lido em voz alta, em português.
 
 O reconhecimento de voz funciona no Chrome e no Edge. Em outros navegadores, o botão de microfone fica desabilitado e aparece um aviso.
@@ -55,7 +55,7 @@ O servidor serve a página e responde às perguntas da IA na rota `/ai`.
 npm test
 ```
 
-Os testes usam o test runner nativo do Node e cobrem a calculadora por voz (`calcular.js`) e o roteamento do campo único (`rotear.js`).
+Os testes usam o test runner nativo do Node e cobrem a calculadora por voz (`calcular.js`), o roteamento do campo único (`rotear.js`), o envio digitado (`test/digitacao.test.js`) e o tocador embutido (`test/player.test.js`).
 
 ## Tecnologias
 

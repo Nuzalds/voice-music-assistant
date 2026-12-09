@@ -59,8 +59,35 @@ input {
   min-height: 40px;
 }
 
-#music-options {
+/* Tocador embutido: o vídeo do YouTube aparece aqui dentro do app, com os
+   botões de abrir fora do app visíveis logo abaixo. */
+#player-container {
   margin-top: 20px;
+}
+
+#player iframe {
+  width: 100%;
+  height: 200px;
+  border: none;
+  border-radius: 8px;
+}
+
+#tocando-agora {
+  font-size: 16px;
+  font-weight: bold;
+  margin: 10px 0 5px;
+  min-height: 20px;
+}
+
+#player-acoes p {
+  margin: 8px 0 2px;
+  font-size: 14px;
+}
+
+#player-acoes button {
+  padding: 8px 16px;
+  font-size: 14px;
+  margin: 6px 4px;
 }
 
 /* Esfera tecnológica: campo de energia em canvas. O brilho ao redor muda

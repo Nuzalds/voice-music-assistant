@@ -5,9 +5,13 @@ import { rotear, limparNomeMusica } from "./rotear.js";
 // Elementos do DOM
 const output = document.getElementById("output");
 const resetBtn = document.getElementById("reset-btn");
-const musicOptions = document.getElementById("music-options");
-const youtubeBtn = document.getElementById("youtube-btn");
-const spotifyBtn = document.getElementById("spotify-btn");
+
+// Tocador embutido
+const playerContainer = document.getElementById("player-container");
+const playerEl = document.getElementById("player");
+const tocandoAgora = document.getElementById("tocando-agora");
+const youtubeAbrirBtn = document.getElementById("youtube-abrir-btn");
+const spotifyAbrirBtn = document.getElementById("spotify-abrir-btn");
 
 // Campo único (pergunta, música ou conta) + microfone
 const campo = document.getElementById("entrada");
@@ -294,19 +298,89 @@ async function consultarIA(texto) {
   }
 }
 
-// Música
-function mostrarOpcoesMusica(musica) {
-  musicOptions.style.display = "block";
+// ---------------------------------------------------------------------------
+// Tocador embutido (YouTube IFrame API, sem chave de API e sem login): a
+// música toca direto no app. Pedir outra música para a anterior e toca a
+// nova no mesmo tocador. Os botões "Abrir no YouTube" e "Abrir no Spotify"
+// ficam visíveis junto ao tocador para quem preferir ouvir fora do app.
+// Se a API do YouTube não carregar (ex.: sem internet), usa um iframe
+// simples com a busca do YouTube, que também não precisa de chave.
+// ---------------------------------------------------------------------------
 
-  youtubeBtn.onclick = () => {
+let tocadorYT = null;
+let tocadorPronto = false;
+let musicaAtual = "";
+let apiYouTubePromise = null;
+
+function carregarApiYouTube() {
+  if (window.YT && window.YT.Player) return Promise.resolve(true);
+  if (apiYouTubePromise) return apiYouTubePromise;
+  apiYouTubePromise = new Promise((resolve) => {
+    const tag = document.createElement("script");
+    tag.src = "https://www.youtube.com/iframe_api";
+    document.head.appendChild(tag);
+    window.onYouTubeIframeAPIReady = () => resolve(true);
+    // Se a API não responder em 8s, desiste dela e usa o iframe simples.
+    setTimeout(() => resolve(!!(window.YT && window.YT.Player)), 8000);
+  });
+  return apiYouTubePromise;
+}
+
+// Para o que está tocando e carrega a busca da música atual no tocador.
+function tocarBusca() {
+  if (!tocadorYT || !tocadorPronto || !musicaAtual) return;
+  try {
+    tocadorYT.stopVideo();
+  } catch {
+    // Não havia vídeo tocando; nada a parar.
+  }
+  tocadorYT.loadPlaylist({ listType: "search", list: musicaAtual });
+}
+
+function usarIframeBusca(musica) {
+  // #player ainda é a div original aqui: este caminho só roda quando a API
+  // do YouTube não carregou, então nenhum tocador a substituiu.
+  playerEl.innerHTML =
+    `<iframe width="100%" height="200" src="https://www.youtube.com/embed?listType=search&list=${encodeURIComponent(musica)}&autoplay=1" ` +
+    `frameborder="0" allow="autoplay; encrypted-media" allowfullscreen></iframe>`;
+}
+
+async function tocarNoApp(musica) {
+  musicaAtual = musica;
+  playerContainer.style.display = "block";
+  tocandoAgora.innerText = `Tocando: ${musica}`;
+  youtubeAbrirBtn.onclick = () => {
     window.open(`https://www.youtube.com/results?search_query=${encodeURIComponent(musica)}`, "_blank");
-    musicOptions.style.display = "none";
+  };
+  spotifyAbrirBtn.onclick = () => {
+    window.open(`https://open.spotify.com/search/${encodeURIComponent(musica)}`, "_blank");
   };
 
-  spotifyBtn.onclick = () => {
-    window.open(`https://open.spotify.com/search/${encodeURIComponent(musica)}`, "_blank");
-    musicOptions.style.display = "none";
-  };
+  try {
+    const apiOk = await carregarApiYouTube();
+    if (apiOk && window.YT && window.YT.Player) {
+      if (!tocadorYT) {
+        tocadorYT = new window.YT.Player("player", {
+          height: "200",
+          width: "100%",
+          playerVars: { autoplay: 1 },
+          events: {
+            onReady: () => {
+              tocadorPronto = true;
+              tocarBusca();
+            },
+          },
+        });
+      } else {
+        tocarBusca();
+      }
+    } else {
+      usarIframeBusca(musica);
+    }
+  } catch (err) {
+    console.error(err);
+    usarIframeBusca(musica);
+  }
 }
 
 // Pergunta para a IA: a esfera entra no estado "pensando", mostra a resposta
@@ -345,8 +419,8 @@ function enviar() {
     if (!musica) {
       falar("Qual música você quer ouvir?");
     } else {
-      falar(`Você quer ouvir "${musica}" no YouTube ou Spotify?`);
-      mostrarOpcoesMusica(musica);
+      falar(`Tocando "${musica}".`);
+      tocarNoApp(musica);
     }
   } else if (rota.tipo === "conta") {
     const resultado = calcular(rota.texto);
@@ -374,5 +448,11 @@ resetBtn.addEventListener("click", () => {
   } catch {
     // O microfone não estava ligado; nada a fazer.
   }
-  musicOptions.style.display = "none";
+  try {
+    tocadorYT?.stopVideo();
+  } catch {
+    // Nenhum vídeo tocando; nada a parar.
+  }
+  playerContainer.style.display = "none";
+  tocandoAgora.innerText = "";
 });
