@@ -31,7 +31,7 @@ function obterClienteOpenAI() {
 
 // Rota para consultar IA — contrato: GET /ai?question=... devolve
 // { answer } ou, em caso de erro, 500 com { error: "Erro ao consultar IA" }.
-// O provedor é o Google Gemini (plano gratuito, modelo gemini-2.0-flash)
+// O provedor é o Google Gemini (plano gratuito, modelo gemini-3.0-flash)
 // quando GEMINI_API_KEY existe; sem ela, usa a OpenAI (gpt-4o-mini) se
 // OPENAI_API_KEY existir; sem nenhuma das duas, devolve o erro amigável.
 app.get("/ai", async (req, res) => {

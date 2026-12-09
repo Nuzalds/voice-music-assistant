@@ -95,6 +95,14 @@ input {
   border-radius: 8px;
 }
 
+/* Botão de tocar (fallback): só aparece se o navegador bloquear o
+   autoplay — um toque nele começa a música. */
+#tocar-btn {
+  padding: 10px 20px;
+  font-size: 16px;
+  margin: 10px auto;
+}
+
 #tocando-agora {
   font-size: 16px;
   font-weight: bold;

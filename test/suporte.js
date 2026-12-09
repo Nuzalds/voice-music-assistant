@@ -47,6 +47,7 @@ export function montarStubs({ comYT = false } = {}) {
     "esfera-resposta",
     "player-container",
     "player",
+    "tocar-btn",
     "tocando-agora",
     "youtube-abrir-btn",
     "spotify-abrir-btn",
@@ -56,12 +57,16 @@ export function montarStubs({ comYT = false } = {}) {
   elementos["esfera-canvas"].getContext = () => proxyCtx;
 
   // Tocador falso do YouTube: registra os tocadores criados e as chamadas,
-  // e dispara onReady como a API real faria.
+  // guarda os playerVars e dispara onReady como a API real faria.
+  // simularEstado(estado) dispara onStateChange (1 = tocando, 2 = pausado,
+  // 5 = em espera) para testar o autoplay e o botão de tocar.
   const ytChamadas = { players: [] };
   if (comYT) {
     class PlayerFalso {
       constructor(id, opts) {
         this.id = id;
+        this.opts = opts;
+        this.playerVars = opts?.playerVars || {};
         this.chamadas = [];
         ytChamadas.players.push(this);
         setTimeout(() => opts?.events?.onReady?.(), 0);
@@ -71,6 +76,12 @@ export function montarStubs({ comYT = false } = {}) {
       }
       loadPlaylist(args) {
         this.chamadas.push(["loadPlaylist", args]);
+      }
+      playVideo() {
+        this.chamadas.push("playVideo");
+      }
+      simularEstado(estado) {
+        this.opts?.events?.onStateChange?.({ data: estado });
       }
     }
     globalThis.window = globalThis.window || {};

@@ -32,12 +32,14 @@
 
     <p id="output"></p>
 
-    <!-- Tocador embutido: a música toca direto no app (YouTube). Pedir outra
-         música para a anterior e toca a nova. Os botões de abrir no YouTube
-         e no Spotify ficam visíveis junto ao tocador para quem preferir
-         ouvir fora do app. -->
+    <!-- Tocador embutido: a música toca direto no app (YouTube) e começa
+         sozinha, sem apertar play. Pedir outra música para a anterior e
+         toca a nova. Os botões de abrir no YouTube e no Spotify ficam
+         visíveis junto ao tocador para quem preferir ouvir fora do app.
+         O botão "Tocar" só aparece se o navegador bloquear o autoplay. -->
     <div id="player-container" style="display:none;">
       <div id="player"></div>
+      <button id="tocar-btn" style="display:none;">▶ Tocar</button>
       <p id="tocando-agora"></p>
       <div id="player-acoes">
         <p>Prefere ouvir fora do app?</p>

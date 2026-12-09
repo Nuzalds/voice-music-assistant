@@ -3,7 +3,7 @@
 // com fallback para a OpenAI quando não há chave do Gemini.
 // A chamada ao Gemini é REST pura com o fetch nativo — sem dependência nova.
 
-export const GEMINI_MODEL = "gemini-2.0-flash";
+export const GEMINI_MODEL = "gemini-3.0-flash";
 const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
 // Qual provedor usar, pela presença das chaves. O Gemini ganha sempre que

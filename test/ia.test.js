@@ -30,7 +30,7 @@ describe("provedorIA", () => {
 });
 
 describe("consultarGemini", () => {
-  it("chama o modelo gemini-2.0-flash com a pergunta no corpo", async () => {
+  it("chama o modelo gemini-3.0-flash com a pergunta no corpo", async () => {
     const chamadas = [];
     const fetchFalso = async (url, opts) => {
       chamadas.push({ url, opts });
