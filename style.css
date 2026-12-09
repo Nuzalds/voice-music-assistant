@@ -21,6 +21,29 @@ body {
   box-sizing: border-box;
 }
 
+/* Nome da assistente em destaque no cabeçalho. */
+h1 {
+  margin: 0;
+  font-size: 44px;
+  letter-spacing: 1px;
+  color: #c50454;
+}
+
+@supports ((background-clip: text) or (-webkit-background-clip: text)) {
+  h1 {
+    background: linear-gradient(135deg, #c50454, #7a1a63);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+.subtitulo {
+  margin: 2px 0 0;
+  font-size: 16px;
+  color: #5a2b4d;
+}
+
 button {
   padding: 12px 25px;
   margin: 10px;

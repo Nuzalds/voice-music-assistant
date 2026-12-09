@@ -455,7 +455,7 @@ resetBtn.addEventListener("click", () => {
   textoBase = "";
   transcricaoFinal = "";
   definirEstadoEsfera("parada");
-  esferaResposta.innerText = "";
+  esferaResposta.innerText = "Oi, eu sou a Zaza!";
   try {
     recognition?.stop();
   } catch {
