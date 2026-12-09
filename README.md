@@ -14,6 +14,7 @@ Na demonstração funcionam a calculadora por voz, a busca de músicas e as perg
 
 - **Calculadora por voz** — diga, por exemplo, "somar 2 mais 3", "10 menos 4", "3 vezes 4" ou "10 dividir 2".
 - **Perguntas à IA** — diga algo com "tempo", "clima" ou "notícia" e a resposta vem da OpenAI (modelo `gpt-4o-mini`).
+- **🔮 Me pergunte** — pergunte qualquer coisa à IA digitando ou falando: a esfera mágica pensa e responde em voz alta.
 - **Tocar música** — diga "tocar música Garota de Ipanema" (ou digite o nome e clique em "Tocar música") e escolha ouvir no YouTube ou no Spotify.
 - **Respostas faladas** — tudo o que ele responde também é lido em voz alta, em português.
 

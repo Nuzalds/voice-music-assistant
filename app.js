@@ -11,6 +11,17 @@ const musicOptions = document.getElementById("music-options");
 const youtubeBtn = document.getElementById("youtube-btn");
 const spotifyBtn = document.getElementById("spotify-btn");
 
+// Esfera "Me pergunte" (bola mágica da IA)
+const esfera = document.getElementById("esfera");
+const esferaTexto = document.getElementById("esfera-texto");
+const esferaResposta = document.getElementById("esfera-resposta");
+const perguntaInput = document.getElementById("pergunta-input");
+const perguntarBtn = document.getElementById("perguntar-btn");
+const falarPerguntaBtn = document.getElementById("falar-pergunta-btn");
+
+// Verdadeiro enquanto o microfone escuta uma pergunta para a esfera
+let ouvindoPergunta = false;
+
 // Reconhecimento de voz (só existe no Chrome e no Edge)
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 let recognition = null;
@@ -21,6 +32,13 @@ if (SpeechRecognition) {
 
   recognition.onresult = async (event) => {
     const transcript = event.results[0][0].transcript.toLowerCase();
+    if (ouvindoPergunta) {
+      // A pergunta foi falada para a esfera "Me pergunte"
+      ouvindoPergunta = false;
+      perguntaInput.value = transcript;
+      perguntarEsfera(transcript);
+      return;
+    }
     output.innerText = "Você disse: " + transcript;
 
     try {
@@ -59,6 +77,7 @@ if (SpeechRecognition) {
 
   recognition.onerror = (event) => {
     console.error("Erro no reconhecimento de voz:", event.error);
+    ouvindoPergunta = false;
     output.innerText = "Erro no reconhecimento de voz. Clique em 'Falar' para tentar novamente.";
   };
 
@@ -73,6 +92,7 @@ if (SpeechRecognition) {
   // Navegador sem suporte a reconhecimento de voz (ex.: Firefox, Safari)
   output.innerText = "Seu navegador não suporta reconhecimento de voz. Use o Chrome ou o Edge para falar com o assistente.";
   startBtn.disabled = true;
+  falarPerguntaBtn.disabled = true;
 }
 
 startBtn.addEventListener("click", () => {
@@ -145,6 +165,48 @@ function mostrarOpcoesMusica(musica) {
   };
 }
 
+// Esfera "Me pergunte": envia a pergunta para a IA, mostra a resposta
+// em destaque e lê em voz alta. Sem backend, mostra a mesma mensagem
+// amigável de "backend não configurado" que consultarIA já devolve.
+async function perguntarEsfera(pergunta) {
+  const texto = (pergunta || "").trim();
+  if (!texto) {
+    esferaResposta.innerText = "Digite ou fale uma pergunta para a esfera.";
+    return;
+  }
+  esfera.classList.add("pensando");
+  esferaTexto.innerText = "Pensando...";
+  esferaResposta.innerText = "";
+  perguntarBtn.disabled = true;
+  try {
+    const resposta = await consultarIA(texto);
+    esferaResposta.innerText = resposta;
+    falar(resposta);
+  } finally {
+    esfera.classList.remove("pensando");
+    esferaTexto.innerText = "🔮";
+    perguntarBtn.disabled = false;
+  }
+}
+
+perguntarBtn.addEventListener("click", () => perguntarEsfera(perguntaInput.value));
+
+perguntaInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") perguntarEsfera(perguntaInput.value);
+});
+
+falarPerguntaBtn.addEventListener("click", () => {
+  if (!recognition) return;
+  ouvindoPergunta = true;
+  esferaResposta.innerText = "Ouvindo sua pergunta...";
+  try {
+    recognition.start();
+  } catch {
+    // Já estava ouvindo; a pergunta segue para a esfera.
+    ouvindoPergunta = false;
+  }
+});
+
 playBtn.addEventListener("click", () => {
   const musica = songInput.value.trim();
   if (musica) {
@@ -156,6 +218,10 @@ playBtn.addEventListener("click", () => {
 resetBtn.addEventListener("click", () => {
   output.innerText = "";
   songInput.value = "";
+  esfera.classList.remove("pensando");
+  esferaTexto.innerText = "🔮";
+  esferaResposta.innerText = "";
+  perguntaInput.value = "";
   try {
     recognition?.stop();
   } catch {
