@@ -4,6 +4,12 @@ Assistente de voz e música em português, feito com JavaScript, Node.js e a API
 
 Fale com o assistente (ou digite o nome de uma música) e ele responde em voz alta, em português.
 
+## Demonstração ao vivo
+
+🌐 https://nuzalds.github.io/voice-music-assistant/
+
+Na demonstração funcionam a calculadora por voz e a busca de músicas. As perguntas à IA precisam do servidor rodando localmente (veja "Como rodar").
+
 ## O que ele faz
 
 - **Calculadora por voz** — diga, por exemplo, "somar 2 mais 3", "10 menos 4", "3 vezes 4" ou "10 dividir 2".
