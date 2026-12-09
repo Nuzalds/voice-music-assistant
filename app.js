@@ -33,10 +33,16 @@ const esferaResposta = document.getElementById("esfera-resposta");
 // ---------------------------------------------------------------------------
 
 const ESFERA_ESTADOS = {
-  parada: { rotulo: "Parada", velocidade: 0.35, brilho: 0.55, pulsoMs: 2400 },
-  ouvindo: { rotulo: "Ouvindo...", velocidade: 1.4, brilho: 0.9, pulsoMs: 700 },
-  pensando: { rotulo: "Pensando...", velocidade: 2.4, brilho: 1, pulsoMs: 320 },
-  respondendo: { rotulo: "Respondendo...", velocidade: 0.9, brilho: 0.8, pulsoMs: 900 },
+  // "Ouvindo" é de longe o estado mais vibrante: o mais rápido, o mais
+  // brilhante (brilho acima de 1 satura os alfas), pulsos mais frequentes,
+  // partículas maiores, núcleo que respira mais fundo e cores rosa/violeta
+  // bem saturadas — é óbvio à primeira vista que alguém está falando.
+  // Os outros estados usam o azul/ciano calmo de antes, com o "pensando"
+  // mais contido do que era para aumentar a diferença.
+  parada: { rotulo: "Parada", velocidade: 0.35, brilho: 0.55, pulsoMs: 2400, matiz: 195, saturacao: 70, tamanhoParticula: 1, nucleo: ["190, 240, 255", "90, 200, 255", "60, 140, 255"] },
+  ouvindo: { rotulo: "Ouvindo...", velocidade: 3.2, brilho: 1.4, pulsoMs: 240, matiz: 315, saturacao: 100, tamanhoParticula: 1.7, nucleo: ["255, 215, 245", "255, 45, 175", "150, 40, 255"] },
+  pensando: { rotulo: "Pensando...", velocidade: 1.5, brilho: 0.85, pulsoMs: 550, matiz: 200, saturacao: 80, tamanhoParticula: 1, nucleo: ["190, 240, 255", "90, 200, 255", "60, 140, 255"] },
+  respondendo: { rotulo: "Respondendo...", velocidade: 0.9, brilho: 0.8, pulsoMs: 900, matiz: 190, saturacao: 75, tamanhoParticula: 1, nucleo: ["190, 240, 255", "90, 200, 255", "60, 140, 255"] },
 };
 
 let estadoEsfera = "parada";
@@ -59,12 +65,15 @@ esferaCanvas.height = TAMANHO * dpr;
 esferaCtx.scale(dpr, dpr);
 
 // Partículas que orbitam o núcleo em raios, velocidades e sentidos variados.
+// O matiz de cada uma é um deslocamento sobre o matiz base do estado atual
+// (rosa/violeta quando ouvindo, azul/ciano nos outros), por isso guardamos
+// só o deslocamento aqui e somamos o matiz do estado na hora de desenhar.
 const particulas = Array.from({ length: 90 }, () => ({
   raio: 22 + Math.random() * 78,
   angulo: Math.random() * Math.PI * 2,
   velocidade: (0.15 + Math.random() * 0.5) * (Math.random() < 0.5 ? 1 : -1),
   tamanho: 0.8 + Math.random() * 1.8,
-  matiz: 185 + Math.random() * 30,
+  matizOffset: Math.random() * 30,
   alfa: 0.35 + Math.random() * 0.6,
   xAnterior: null,
   yAnterior: null,
@@ -85,50 +94,54 @@ function desenharEsfera(tempo) {
   const cfg = ESFERA_ESTADOS[estadoEsfera];
   esferaCtx.clearRect(0, 0, TAMANHO, TAMANHO);
 
-  // Núcleo de energia: brilho que respira (mais rápido quando pensa).
-  const pulsoNucleo = 1 + 0.18 * Math.sin(tempo * 0.002 * cfg.velocidade);
+  // Núcleo de energia: brilho que respira (mais fundo quando ouvindo) e
+  // usa as cores do estado — rosa/violeta vivo ao ouvir, azul nos outros.
+  const pulsoNucleo = 1 + 0.18 * cfg.tamanhoParticula * Math.sin(tempo * 0.002 * cfg.velocidade);
   const raioNucleo = 24 * pulsoNucleo;
   const gradiente = esferaCtx.createRadialGradient(CENTRO, CENTRO, 0, CENTRO, CENTRO, raioNucleo * 1.6);
-  gradiente.addColorStop(0, `rgba(190, 240, 255, ${0.85 * cfg.brilho})`);
-  gradiente.addColorStop(0.35, `rgba(90, 200, 255, ${0.45 * cfg.brilho})`);
-  gradiente.addColorStop(1, "rgba(60, 140, 255, 0)");
+  gradiente.addColorStop(0, `rgba(${cfg.nucleo[0]}, ${0.85 * cfg.brilho})`);
+  gradiente.addColorStop(0.35, `rgba(${cfg.nucleo[1]}, ${0.45 * cfg.brilho})`);
+  gradiente.addColorStop(1, `rgba(${cfg.nucleo[2]}, 0)`);
   esferaCtx.fillStyle = gradiente;
   esferaCtx.beginPath();
   esferaCtx.arc(CENTRO, CENTRO, raioNucleo * 1.6, 0, Math.PI * 2);
   esferaCtx.fill();
 
-  // Linhas de campo magnético.
+  // Linhas de campo magnético, na cor do estado.
   esferaCtx.lineWidth = 1;
   for (const linha of linhasCampo) {
     linha.rotacao += linha.velocidade * cfg.velocidade * 16;
-    esferaCtx.strokeStyle = `rgba(90, 200, 255, ${0.22 * cfg.brilho})`;
+    esferaCtx.strokeStyle = `hsla(${cfg.matiz}, ${cfg.saturacao}%, 65%, ${0.22 * cfg.brilho})`;
     esferaCtx.beginPath();
     esferaCtx.ellipse(CENTRO, CENTRO, linha.raioX, linha.raioY, linha.rotacao, 0, Math.PI * 2);
     esferaCtx.stroke();
   }
 
-  // Partículas em órbita, com rastro curto.
+  // Partículas em órbita, com rastro curto. O matiz segue o estado atual
+  // (rosa/violeta ao ouvir) e o tamanho cresce no estado "ouvindo".
   for (const p of particulas) {
     p.angulo += p.velocidade * 0.02 * cfg.velocidade;
     const x = CENTRO + Math.cos(p.angulo) * p.raio;
     const y = CENTRO + Math.sin(p.angulo) * p.raio * 0.92;
+    const matizParticula = cfg.matiz + p.matizOffset;
     if (p.xAnterior !== null) {
-      esferaCtx.strokeStyle = `hsla(${p.matiz}, 100%, 70%, ${p.alfa * 0.35 * cfg.brilho})`;
+      esferaCtx.strokeStyle = `hsla(${matizParticula}, ${cfg.saturacao}%, 70%, ${p.alfa * 0.35 * cfg.brilho})`;
       esferaCtx.lineWidth = 1;
       esferaCtx.beginPath();
       esferaCtx.moveTo(p.xAnterior, p.yAnterior);
       esferaCtx.lineTo(x, y);
       esferaCtx.stroke();
     }
-    esferaCtx.fillStyle = `hsla(${p.matiz}, 100%, 72%, ${p.alfa * cfg.brilho})`;
+    esferaCtx.fillStyle = `hsla(${matizParticula}, ${cfg.saturacao}%, 72%, ${p.alfa * cfg.brilho})`;
     esferaCtx.beginPath();
-    esferaCtx.arc(x, y, p.tamanho, 0, Math.PI * 2);
+    esferaCtx.arc(x, y, p.tamanho * cfg.tamanhoParticula, 0, Math.PI * 2);
     esferaCtx.fill();
     p.xAnterior = x;
     p.yAnterior = y;
   }
 
-  // Pulsos: nascem no núcleo de tempos em tempos e se expandem.
+  // Pulsos: nascem no núcleo de tempos em tempos e se expandem. Ao ouvir
+  // nascem bem mais vezes e com traço mais grosso.
   if (tempo - ultimoPulso > cfg.pulsoMs) {
     pulsos.push({ raio: raioNucleo, alfa: 0.7 });
     ultimoPulso = tempo;
@@ -141,8 +154,8 @@ function desenharEsfera(tempo) {
       pulsos.splice(i, 1);
       continue;
     }
-    esferaCtx.strokeStyle = `rgba(120, 215, 255, ${pulso.alfa * cfg.brilho})`;
-    esferaCtx.lineWidth = 1.5;
+    esferaCtx.strokeStyle = `hsla(${cfg.matiz}, ${cfg.saturacao}%, 70%, ${pulso.alfa * cfg.brilho})`;
+    esferaCtx.lineWidth = 1.5 * cfg.tamanhoParticula;
     esferaCtx.beginPath();
     esferaCtx.arc(CENTRO, CENTRO, pulso.raio, 0, Math.PI * 2);
     esferaCtx.stroke();

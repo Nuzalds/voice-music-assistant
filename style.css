@@ -91,7 +91,10 @@ input {
 }
 
 /* Esfera tecnológica: campo de energia em canvas. O brilho ao redor muda
-   com o estado (parada, ouvindo, pensando, respondendo). */
+   com o estado (parada, ouvindo, pensando, respondendo). O estado
+   "ouvindo" é de longe o mais chamativo: brilho rosa/violeta bem mais
+   forte e a esfera cresce e pulsa — é óbvio à primeira vista que alguém
+   está falando. Os outros estados ficam calmos. */
 #esfera-container {
   width: 220px;
   margin: 10px auto 0;
@@ -99,11 +102,17 @@ input {
 }
 
 #esfera-container.estado-ouvindo {
-  filter: drop-shadow(0 0 24px rgba(90, 210, 255, 0.65));
+  filter: drop-shadow(0 0 42px rgba(255, 45, 175, 0.95)) drop-shadow(0 0 18px rgba(150, 40, 255, 0.7));
+  animation: crescer-ouvindo 0.9s ease-in-out infinite;
+}
+
+@keyframes crescer-ouvindo {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
 }
 
 #esfera-container.estado-pensando {
-  filter: drop-shadow(0 0 32px rgba(90, 210, 255, 0.9));
+  filter: drop-shadow(0 0 26px rgba(90, 210, 255, 0.7));
 }
 
 #esfera-container.estado-respondendo {
@@ -125,13 +134,21 @@ input {
   color: #0b6e8f;
 }
 
+/* Quando alguém está falando, o rótulo também fica rosa vivo. */
+#esfera-container.estado-ouvindo #esfera-estado {
+  color: #c50454;
+}
+
 #esfera-resposta {
   font-size: 18px;
   font-weight: bold;
   min-height: 30px;
 }
 
-/* Campo único: entrada + microfone + enviar na mesma linha. */
+/* Campo único: entrada + microfone + enviar na mesma linha. O campo fica
+   com a mesma cor do fundo do cartão enquanto espera (sem caixa branca);
+   ao focar/digitar ganha só um tom sutil da mesma paleta, sem virar
+   branco. A borda fina marca o campo sem criar uma caixa. */
 #campo-unico {
   display: flex;
   align-items: center;
@@ -143,6 +160,19 @@ input {
   flex: 1;
   margin-right: 0;
   min-width: 0;
+  background: transparent;
+  border: 1px solid rgba(78, 18, 65, 0.3);
+  color: #2a0a22;
+}
+
+#entrada::placeholder {
+  color: rgba(42, 10, 34, 0.55);
+}
+
+#entrada:focus {
+  background: rgba(78, 18, 65, 0.1);
+  border-color: rgba(78, 18, 65, 0.55);
+  outline: none;
 }
 
 #mic-btn {
