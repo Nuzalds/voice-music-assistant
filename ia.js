@@ -26,18 +26,20 @@ export const FRASE_FALLBACK = "Desculpe, não entendi a sua pergunta";
 // Cada modelo tem a sua própria cota diária no Free Tier (20
 // requisições/dia por modelo, erro 429 RESOURCE_EXHAUSTED) — por isso,
 // quando um modelo esgota a cota (429) ou não existe mais (404), o
-// próximo da cadeia é tentado e o primeiro que responder vence. Ordem
-// pela chance de funcionar com uma chave nova: gemini-3.8-flash é o
-// Flash atual estável; gemini-3.5-flash-lite é o leve da geração 3
-// (o Google recomenda ele no lugar do 2.5-flash-lite, que devolve 404
-// "no longer available to new users" para chaves novas); gemma-3-27b-it
-// é de outra família (Gemma, pesos abertos), com cota própria;
-// gemini-2.5-flash-lite fecha a cadeia — provavelmente 404 para chave
-// nova, mas não custa nada tentar por último.
+// próximo da cadeia é tentado e o primeiro que responder vence. A
+// ordem é pelos modelos mais RÁPIDOS primeiro: em 09/12 os logs do
+// Render mostraram que o gemini-3.8-flash é lento (44–75 s por
+// pedido, às vezes 503) e o app desiste aos 60 s antes de tentar o
+// próximo — por isso o gemini-3.5-flash-lite, que respondeu em 1–2 s
+// nas vezes em que foi tentado, vem logo depois do principal, e o
+// 3.8-flash fica em 3º. gemma-3-27b-it é de outra família (Gemma,
+// pesos abertos), com cota própria; gemini-2.5-flash-lite fecha a
+// cadeia — provavelmente 404 para chave nova ("no longer available
+// to new users"), mas não custa nada tentar por último.
 export const GEMINI_MODELOS = [
   "gemini-3-flash-preview",
-  "gemini-3.8-flash",
   "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
   "gemma-3-27b-it",
   "gemini-2.5-flash-lite",
 ];
@@ -62,17 +64,32 @@ export function provedorIA({ geminiKey, openaiKey } = {}) {
   return "nenhum";
 }
 
-async function perguntarAoModelo(modelo, pergunta, chave, fetchImpl) {
-  return fetchImpl(`${urlGemini(modelo)}?key=${encodeURIComponent(chave)}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      // A instrução de resposta simples vai como systemInstruction, sem
-      // mudar o conteúdo da pergunta (os testes conferem o corpo).
-      systemInstruction: { parts: [{ text: INSTRUCAO_RESPOSTA }] },
-      contents: [{ parts: [{ text: pergunta }] }],
-    }),
-  });
+// Tempo máximo por modelo na cadeia (10 s): um modelo saudável do
+// Gemini responde em 1–3 s; se passar disso, está lento demais e
+// não vale esperar — o próximo modelo é tentado. 10 s por modelo
+// vezes 5 modelos = 50 s no pior caso, dentro do timeout de 60 s
+// do app (que mostra "A Zaza demorou demais para responder"): a
+// cadeia inteira cabe no orçamento da pergunta.
+export const TEMPO_LIMITE_MODELO_MS = 10000;
+
+async function perguntarAoModelo(modelo, pergunta, chave, fetchImpl, tempoLimiteMs) {
+  const controlador = new AbortController();
+  const limite = setTimeout(() => controlador.abort(), tempoLimiteMs);
+  try {
+    return await fetchImpl(`${urlGemini(modelo)}?key=${encodeURIComponent(chave)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controlador.signal,
+      body: JSON.stringify({
+        // A instrução de resposta simples vai como systemInstruction, sem
+        // mudar o conteúdo da pergunta (os testes conferem o corpo).
+        systemInstruction: { parts: [{ text: INSTRUCAO_RESPOSTA }] },
+        contents: [{ parts: [{ text: pergunta }] }],
+      }),
+    });
+  } finally {
+    clearTimeout(limite);
+  }
 }
 
 function extrairTexto(dados) {
@@ -92,16 +109,39 @@ async function erroGemini(resposta) {
 
 // Pergunta ao Gemini e devolve o texto da resposta.
 // fetchImpl existe para os testes passarem um fetch falso.
+// tempoLimiteMs é o tempo máximo por modelo (padrão
+// TEMPO_LIMITE_MODELO_MS); os testes passam um valor menor para não
+// esperar 10 s de verdade.
 // Percorre a cadeia de modelos (GEMINI_MODELOS): quando um modelo
-// devolve 404, 429 ou 503, tenta o próximo; o primeiro que responder
-// com sucesso vence e o nome dele é registrado no log do servidor
-// (para conferir no Render qual modelo respondeu). Outros erros
-// (401, 500) não tentam de novo: são problema da chave ou do serviço.
-// Se nenhum modelo responder, lança o erro do último tentado.
-export async function consultarGemini(pergunta, chave, fetchImpl = globalThis.fetch) {
+// devolve 404, 429 ou 503, ou demora demais (timeout por modelo),
+// tenta o próximo; o primeiro que responder com sucesso vence e o
+// nome dele é registrado no log do servidor (para conferir no Render
+// qual modelo respondeu). Outros erros (401, 500) não tentam de
+// novo: são problema da chave ou do serviço. Se nenhum modelo
+// responder, lança o erro do último tentado.
+export async function consultarGemini(
+  pergunta,
+  chave,
+  fetchImpl = globalThis.fetch,
+  tempoLimiteMs = TEMPO_LIMITE_MODELO_MS,
+) {
   let ultimoErro = null;
   for (const modelo of GEMINI_MODELOS) {
-    const resposta = await perguntarAoModelo(modelo, pergunta, chave, fetchImpl);
+    let resposta;
+    try {
+      resposta = await perguntarAoModelo(modelo, pergunta, chave, fetchImpl, tempoLimiteMs);
+    } catch (erro) {
+      // Timeout por modelo: o fetch foi abortado (AbortError) — o
+      // modelo está lento demais, tenta o próximo em vez de travar
+      // a pergunta inteira. Qualquer outro erro do fetch (rede,
+      // por exemplo) continua sendo erro na hora, como antes.
+      if (erro?.name === "AbortError") {
+        console.warn(`Modelo ${modelo} demorou demais; tentando o próximo.`);
+        ultimoErro = new Error(`Gemini demorou demais no modelo ${modelo}`);
+        continue;
+      }
+      throw erro;
+    }
     if (resposta.ok) {
       console.log(`IA respondeu com o modelo ${modelo}`);
       return extrairTexto(await resposta.json());

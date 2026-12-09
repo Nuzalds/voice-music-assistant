@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { consultarGemini, provedorIA, GEMINI_MODEL, GEMINI_MODELO_RESERVA, GEMINI_MODELOS, FRASE_FALLBACK } from "../ia.js";
+import { consultarGemini, provedorIA, GEMINI_MODEL, GEMINI_MODELO_RESERVA, GEMINI_MODELOS, TEMPO_LIMITE_MODELO_MS, FRASE_FALLBACK } from "../ia.js";
 
 // Chave falsa, só para os testes — nunca uma chave real.
 const CHAVE_FALSA = "chave-falsa-de-teste";
@@ -68,6 +68,19 @@ describe("consultarGemini", () => {
     assert.ok(GEMINI_MODELOS.includes("gemini-3.8-flash"));
     assert.ok(GEMINI_MODELOS.includes("gemini-3.5-flash-lite"));
     assert.ok(GEMINI_MODELOS.includes("gemma-3-27b-it"));
+  });
+
+  it("a cadeia tenta o modelo leve e rápido logo depois do principal", () => {
+    // Em 09/12 os logs do Render mostraram o gemini-3.8-flash lento
+    // (44–75 s por pedido): ele fica em 3º, e o gemini-3.5-flash-lite
+    // (respondeu em 1–2 s) vem em 2º para a pergunta não travar nele.
+    assert.equal(GEMINI_MODELOS[1], "gemini-3.5-flash-lite");
+    assert.equal(GEMINI_MODELOS[2], "gemini-3.8-flash");
+  });
+
+  it("a cadeia inteira cabe no timeout de 60 s do app", () => {
+    assert.equal(TEMPO_LIMITE_MODELO_MS, 10000);
+    assert.ok(GEMINI_MODELOS.length * TEMPO_LIMITE_MODELO_MS < 60000);
   });
 
   it("registra no log qual modelo respondeu", async () => {
@@ -165,6 +178,78 @@ describe("consultarGemini", () => {
     await assert.rejects(
       () => consultarGemini("oi", CHAVE_FALSA, fetchFalso),
       /Gemini retornou 401/,
+    );
+    assert.equal(chamadas.length, 1);
+  });
+
+  // Fetch que nunca responde por conta própria: só rejeita quando o
+  // sinal de abort dispara — simula um modelo lento demais.
+  function erroAbort() {
+    const erro = new Error("A operação foi abortada.");
+    erro.name = "AbortError";
+    return erro;
+  }
+  function fetchQueTrava(url, opts) {
+    return new Promise((_, rejeitar) => {
+      const sinal = opts?.signal;
+      if (sinal?.aborted) {
+        rejeitar(erroAbort());
+        return;
+      }
+      sinal?.addEventListener("abort", () => rejeitar(erroAbort()), { once: true });
+    });
+  }
+
+  it("passa para o próximo modelo quando o modelo demora demais", async () => {
+    const chamadas = [];
+    const fetchFalso = async (url, opts) => {
+      chamadas.push(url);
+      if (url.includes(`models/${GEMINI_MODELOS[0]}:generateContent`)) {
+        return fetchQueTrava(url, opts);
+      }
+      return respostaGemini("Resposta do próximo modelo.");
+    };
+    // Limite de 50 ms só para o teste não esperar os 10 s de verdade.
+    const texto = await consultarGemini("oi", CHAVE_FALSA, fetchFalso, 50);
+    assert.equal(texto, "Resposta do próximo modelo.");
+    assert.equal(chamadas.length, 2);
+    assert.match(chamadas[1], new RegExp(`models/${GEMINI_MODELOS[1]}:generateContent`));
+  });
+
+  it("usa a resposta do modelo que responde antes do limite", async () => {
+    const chamadas = [];
+    const fetchFalso = async (url) => {
+      chamadas.push(url);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return respostaGemini("Resposta rápida.");
+    };
+    const texto = await consultarGemini("oi", CHAVE_FALSA, fetchFalso, 100);
+    assert.equal(texto, "Resposta rápida.");
+    assert.equal(chamadas.length, 1);
+  });
+
+  it("desiste de todos os modelos quando todos demoram demais", async () => {
+    const chamadas = [];
+    const fetchFalso = async (url, opts) => {
+      chamadas.push(url);
+      return fetchQueTrava(url, opts);
+    };
+    await assert.rejects(
+      () => consultarGemini("oi", CHAVE_FALSA, fetchFalso, 50),
+      /demorou demais/,
+    );
+    assert.equal(chamadas.length, GEMINI_MODELOS.length);
+  });
+
+  it("erro de rede do fetch continua sendo erro na hora, sem tentar o próximo", async () => {
+    const chamadas = [];
+    const fetchFalso = async (url) => {
+      chamadas.push(url);
+      throw new TypeError("fetch failed");
+    };
+    await assert.rejects(
+      () => consultarGemini("oi", CHAVE_FALSA, fetchFalso),
+      /fetch failed/,
     );
     assert.equal(chamadas.length, 1);
   });

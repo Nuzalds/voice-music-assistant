@@ -34,7 +34,8 @@ function obterClienteOpenAI() {
 // { answer } ou, em caso de erro, 500 com { error: "Erro ao consultar IA" }.
 // O provedor é o Google Gemini (plano gratuito, cadeia de modelos em
 // ia.js: gemini-3-flash-preview primeiro; se um modelo devolver 404,
-// 429 (cota diária esgotada) ou 503, o próximo da cadeia é tentado)
+// 429 (cota diária esgotada) ou 503, ou demorar demais (timeout por
+// modelo de 10 s), o próximo da cadeia é tentado)
 // quando GEMINI_API_KEY existe; sem ela, usa a OpenAI (gpt-4o-mini) se
 // OPENAI_API_KEY existir; sem nenhuma das duas, devolve o erro amigável.
 app.get("/ai", async (req, res) => {
