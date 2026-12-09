@@ -94,18 +94,37 @@ export function montarStubs({ comYT = false } = {}) {
     createElement: (tag) => ({ tagName: String(tag).toUpperCase(), src: "" }),
     head: { appendChild() {} },
   };
+  // Síntese de voz simulada: registra as falas (texto e idioma), quantas
+  // vezes foi cancelada e quantas vezes foi retomada, para testar que a
+  // resposta da IA é lida em voz alta em pt-BR. `paused` pode ser ligado
+  // pelo teste para simular o iPhone pausando a síntese no meio da fala.
+  const sinteseVoz = {
+    paused: false,
+    falas: [],
+    cancels: 0,
+    resumes: 0,
+    getVoices() {
+      return [{ lang: "pt-BR", name: "Voz de teste" }];
+    },
+    cancel() {
+      this.cancels += 1;
+    },
+    speak(utter) {
+      this.falas.push(utter);
+      utter.onend?.();
+    },
+    resume() {
+      this.resumes += 1;
+      this.paused = false;
+    },
+  };
   globalThis.window = {
     ...(globalThis.window || {}),
     SpeechRecognition: undefined,
     webkitSpeechRecognition: undefined,
     devicePixelRatio: 1,
     location: { hostname: "localhost" },
-    speechSynthesis: {
-      cancel() {},
-      speak(utter) {
-        utter.onend?.();
-      },
-    },
+    speechSynthesis: sinteseVoz,
     open: () => {},
   };
   globalThis.requestAnimationFrame = () => 0;
@@ -119,5 +138,5 @@ export function montarStubs({ comYT = false } = {}) {
     return { ok: true, json: async () => ({ answer: "resposta de teste" }) };
   };
 
-  return { elementos, chamadasFetch, ytChamadas };
+  return { elementos, chamadasFetch, ytChamadas, sinteseVoz };
 }

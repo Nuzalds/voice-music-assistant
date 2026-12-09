@@ -110,4 +110,40 @@ describe("tocador embutido", () => {
     assert.equal(loads[loads.length - 1][1].list, "despacito");
     assert.match(tocandoAgora.innerText, /despacito/);
   });
+
+  it("a busca carrega dentro do gesto, sem esperar nada", () => {
+    // O tocador já está pronto aqui (os testes anteriores esperaram o
+    // onReady). Sem nenhum await depois do clique, a busca já foi
+    // carregada e o play já foi pedido — é isso que faz o Safari do
+    // iPhone liberar o som: o pedido acontece dentro do toque em Enviar.
+    const player = ytChamadas.players[0];
+    const loadsAntes = player.chamadas.filter(
+      (c) => Array.isArray(c) && c[0] === "loadPlaylist",
+    ).length;
+    const playsAntes = quantosPlay(player);
+    campo.value = "tocar música cheiro de amor";
+    enviarBtn.click();
+    const loadsDepois = player.chamadas.filter(
+      (c) => Array.isArray(c) && c[0] === "loadPlaylist",
+    ).length;
+    assert.equal(loadsDepois, loadsAntes + 1);
+    assert.equal(quantosPlay(player), playsAntes + 1);
+    assert.equal(campo.value, "");
+  });
+
+  it("tocar no microfone tenta tocar uma música que ficou aguardando play", async () => {
+    const player = ytChamadas.players[0];
+    const micBtn = elementos["mic-btn"];
+    campo.value = "tocar música água de beber";
+    enviarBtn.click();
+    await esperar();
+    // O navegador pausou uma vez: o app agenda outra tentativa e segue
+    // aguardando o play (autoplay pendente).
+    player.simularEstado(2);
+    const playsAntes = quantosPlay(player);
+    // O toque no microfone é um gesto novo: tenta o play na hora.
+    micBtn.click();
+    assert.equal(quantosPlay(player), playsAntes + 1);
+    await esperar(450);
+  });
 });

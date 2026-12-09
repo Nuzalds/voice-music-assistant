@@ -245,6 +245,7 @@ if (SpeechRecognition) {
 }
 
 function ligarMicrofone() {
+  prepararVoz();
   if (!recognition || ouvindo) return;
   textoBase = campo.value ? campo.value.trimEnd() + " " : "";
   transcricaoFinal = "";
@@ -273,6 +274,9 @@ function pararMicrofone() {
 }
 
 micBtn.addEventListener("click", () => {
+  // Se uma música pedida antes ficou bloqueada aguardando play, este
+  // toque é um gesto novo: tenta tocar de novo antes de ligar o microfone.
+  if (autoplayPendente) tentarTocar();
   if (ouvindo) {
     pararMicrofone();
   } else {
@@ -280,15 +284,66 @@ micBtn.addEventListener("click", () => {
   }
 });
 
-// Falar (com voz em português; cancela a fala anterior para não embolar)
+// Falar (com voz em português; cancela a fala anterior para não embolar).
+// No iPhone/Safari a síntese tem três armadilhas: as vozes em pt-BR só
+// ficam prontas depois (voiceschanged) — por isso a fala procura a voz
+// pt-BR na hora e o app pré-carrega as vozes no gesto da usuária; um
+// cancel() seguido de speak() no mesmo instante pode descartar a fala
+// nova — por isso espera ~100 ms depois de cancelar; e falas longas
+// podem pausar sozinhas no iOS — por isso a síntese é retomada sozinha
+// de tempos em tempos até terminar.
+let intervaloResumoVoz = null;
+
+function pararResumoVoz() {
+  if (intervaloResumoVoz !== null) {
+    clearInterval(intervaloResumoVoz);
+    intervaloResumoVoz = null;
+  }
+}
+
+// Pré-carrega as vozes no gesto da usuária: no iPhone as vozes chegam
+// depois e falar antes delas carregarem pode sair mudo.
+function prepararVoz() {
+  try {
+    window.speechSynthesis?.getVoices?.();
+  } catch {
+    // Voz indisponível; a fala só não sai em voz alta.
+  }
+}
+
+prepararVoz();
+if (window.speechSynthesis?.addEventListener) {
+  window.speechSynthesis.addEventListener("voiceschanged", prepararVoz);
+}
+
 function falar(texto, aoTerminar) {
   output.innerText = texto;
   const synth = window.speechSynthesis;
+  if (!synth) return;
+  pararResumoVoz();
   const utter = new SpeechSynthesisUtterance(texto);
   utter.lang = "pt-BR";
-  if (aoTerminar) utter.onend = aoTerminar;
+  const vozes = typeof synth.getVoices === "function" ? synth.getVoices() : [];
+  const vozPtBr = vozes.find((v) => (v.lang || "").toLowerCase().startsWith("pt-br"));
+  if (vozPtBr) utter.voice = vozPtBr;
+  utter.onend = () => {
+    pararResumoVoz();
+    if (aoTerminar) aoTerminar();
+  };
+  utter.onerror = () => {
+    pararResumoVoz();
+    if (aoTerminar) aoTerminar();
+  };
   synth.cancel();
-  synth.speak(utter);
+  setTimeout(() => {
+    intervaloResumoVoz = setInterval(() => {
+      if (synth.paused) synth.resume();
+    }, 5000);
+    synth.speak(utter);
+    setTimeout(() => {
+      if (synth.paused) synth.resume();
+    }, 250);
+  }, 100);
 }
 
 // Endereço da API: em localhost usa o servidor local; na demo (GitHub Pages)
@@ -469,6 +524,21 @@ async function tocarNoApp(musica) {
     window.open(`https://open.spotify.com/search/${encodeURIComponent(musica)}`, "_blank");
   };
 
+  // A pergunta já foi atendida: o campo fica em branco depois que a
+  // música começa a carregar (o placeholder volta a aparecer).
+  campo.value = "";
+
+  // Caminho rápido: tocador já pronto — carrega a busca AGORA, dentro do
+  // gesto da usuária (toque em Enviar ou Enter), sem await no meio. Um
+  // await quebra a cadeia do gesto e o Safari do iPhone bloqueia o som;
+  // era isso que deixava a música parada no celular. Se o tocador ainda
+  // não estiver pronto, cai no caminho com await de antes (o onReady
+  // chama tocarBusca quando ele ficar pronto).
+  if (tocadorYT && tocadorPronto) {
+    tocarBusca();
+    return;
+  }
+
   try {
     const apiOk = await carregarApiYouTube();
     if (apiOk && window.YT && window.YT.Player) {
@@ -504,6 +574,8 @@ async function perguntarEsfera(pergunta) {
   try {
     const resposta = await consultarIA(texto);
     esferaResposta.innerText = resposta;
+    // A resposta chegou: o campo fica em branco (o placeholder volta).
+    campo.value = "";
     definirEstadoEsfera("respondendo");
     falar(resposta, () => definirEstadoEsfera("parada"));
   } finally {
@@ -513,6 +585,7 @@ async function perguntarEsfera(pergunta) {
 
 // Campo único: decide para onde vai o texto — música, conta ou pergunta.
 function enviar() {
+  prepararVoz();
   const texto = campo.value.trim();
   if (!texto) {
     output.innerText = "Digite ou fale alguma coisa no campo.";
@@ -531,6 +604,8 @@ function enviar() {
   } else if (rota.tipo === "conta") {
     const resultado = calcular(rota.texto);
     falar(resultado);
+    // O resultado saiu: o campo fica em branco (o placeholder volta).
+    campo.value = "";
   } else {
     perguntarEsfera(rota.texto);
   }

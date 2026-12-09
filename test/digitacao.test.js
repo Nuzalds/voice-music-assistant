@@ -44,6 +44,30 @@ describe("campo único digitado", () => {
     assert.ok(chamadasFetch.some((u) => u.includes("/ai?question=")));
   });
 
+  it("depois da resposta da IA o campo fica em branco", async () => {
+    campo.value = "qual é a capital do Brasil?";
+    enviarBtn.click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(esferaResposta.innerText, "resposta de teste");
+    assert.equal(campo.value, "");
+  });
+
+  it("depois do resultado da conta o campo fica em branco", () => {
+    campo.value = "quanto é 2,5 mais 2,5";
+    campo.tecla("Enter");
+    assert.equal(output.innerText, "O resultado é 5");
+    assert.equal(campo.value, "");
+  });
+
+  it("depois de pedir música o campo fica em branco", async () => {
+    campo.value = "tocar música garota de ipanema";
+    enviarBtn.click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(playerContainer.style.display, "block");
+    assert.match(tocandoAgora.innerText, /garota de ipanema/);
+    assert.equal(campo.value, "");
+  });
+
   it("campo vazio não envia nada", () => {
     campo.value = "";
     enviarBtn.click();
