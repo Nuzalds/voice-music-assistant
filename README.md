@@ -16,7 +16,7 @@ Tudo acontece em um único campo: digite ou fale — o assistente entende o que 
 
 - **Campo único com microfone ao vivo** — pergunte qualquer coisa à IA, peça uma música ("tocar Garota de Ipanema") ou faça uma conta ("quanto é 5 mais 3", "10 / 2"). O microfone escreve o que você fala no campo em tempo real e envia sozinho quando você termina de falar.
 - **Esfera tecnológica** — um campo de energia animado (partículas em órbita, linhas de campo magnético e pulsos), que mostra o estado do assistente: parada, ouvindo, pensando ou respondendo.
-- **Perguntas à IA** — qualquer pergunta vai para o Google Gemini (modelo `gemini-3.0-flash`, plano gratuito, sem cartão); a resposta aparece em destaque e é lida em voz alta. A OpenAI (`gpt-4o-mini`) continua como fallback, só se a chave do Gemini não estiver configurada.
+- **Perguntas à IA** — qualquer pergunta vai para o Google Gemini (modelo `gemini-3-flash-preview`, plano gratuito, sem cartão); a resposta aparece em destaque e é lida em voz alta. A OpenAI (`gpt-4o-mini`) continua como fallback, só se a chave do Gemini não estiver configurada.
 - **Calculadora por voz** — diga, por exemplo, "somar 2 mais 3", "10 menos 4", "3 vezes 4" ou "10 dividir 2".
 - **Tocar música direto no app** — peça "tocar música Garota de Ipanema" e ela toca ali mesmo, no tocador embutido do YouTube (sem precisar de login). Pedir outra música para a anterior e toca a nova. Se preferir ouvir fora do app, os botões "Abrir no YouTube" e "Abrir no Spotify" ficam visíveis junto ao tocador.
 - **Respostas faladas** — tudo o que ele responde também é lido em voz alta, em português.
@@ -62,6 +62,6 @@ Os testes usam o test runner nativo do Node e cobrem a calculadora por voz (`cal
 ## Tecnologias
 
 - Node.js + Express (servidor)
-- Google Gemini API (`gemini-3.0-flash`, plano gratuito), com fallback para a OpenAI API (`gpt-4o-mini`)
+- Google Gemini API (`gemini-3-flash-preview`, plano gratuito), com fallback para a OpenAI API (`gpt-4o-mini`)
 - Web Speech API (reconhecimento de voz e síntese de fala, em pt-BR)
 - HTML, CSS e JavaScript puro (frontend)

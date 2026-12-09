@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { consultarGemini, provedorIA, GEMINI_MODEL } from "../ia.js";
+import { consultarGemini, provedorIA, GEMINI_MODEL, GEMINI_MODELO_RESERVA } from "../ia.js";
 
 // Chave falsa, só para os testes — nunca uma chave real.
 const CHAVE_FALSA = "chave-falsa-de-teste";
@@ -30,7 +30,7 @@ describe("provedorIA", () => {
 });
 
 describe("consultarGemini", () => {
-  it("chama o modelo gemini-3.0-flash com a pergunta no corpo", async () => {
+  it("chama o modelo gemini-3-flash-preview com a pergunta no corpo", async () => {
     const chamadas = [];
     const fetchFalso = async (url, opts) => {
       chamadas.push({ url, opts });
@@ -55,6 +55,46 @@ describe("consultarGemini", () => {
       }),
     });
     assert.equal(await consultarGemini("oi", CHAVE_FALSA, fetchFalso), "Olá, tudo bem?");
+  });
+
+  it("tenta o modelo reserva quando o principal devolve 404", async () => {
+    const chamadas = [];
+    const fetchFalso = async (url) => {
+      chamadas.push(url);
+      if (url.includes(`models/${GEMINI_MODEL}:generateContent`)) {
+        return { ok: false, status: 404, text: async () => "modelo não encontrado" };
+      }
+      return respostaGemini("Resposta do modelo reserva.");
+    };
+    const texto = await consultarGemini("oi", CHAVE_FALSA, fetchFalso);
+    assert.equal(texto, "Resposta do modelo reserva.");
+    assert.equal(chamadas.length, 2);
+    assert.match(chamadas[1], new RegExp(`models/${GEMINI_MODELO_RESERVA}:generateContent`));
+  });
+
+  it("lança erro quando o modelo reserva também devolve 404", async () => {
+    const fetchFalso = async () => ({
+      ok: false,
+      status: 404,
+      text: async () => "modelo não encontrado",
+    });
+    await assert.rejects(
+      () => consultarGemini("oi", CHAVE_FALSA, fetchFalso),
+      /Gemini retornou 404/,
+    );
+  });
+
+  it("não tenta o modelo reserva quando o erro não é 404", async () => {
+    const chamadas = [];
+    const fetchFalso = async (url) => {
+      chamadas.push(url);
+      return { ok: false, status: 429, text: async () => "cota esgotada" };
+    };
+    await assert.rejects(
+      () => consultarGemini("oi", CHAVE_FALSA, fetchFalso),
+      /Gemini retornou 429/,
+    );
+    assert.equal(chamadas.length, 1);
   });
 
   it("lança erro quando o Gemini devolve status de erro", async () => {
