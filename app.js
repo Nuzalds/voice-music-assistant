@@ -384,7 +384,14 @@ export const zazaTeste = {
   // pergunta pode demorar ~1 min para acordar). Os testes encurtam.
   tempoMaximoIAMs: 60000,
   // Tempo máximo para o servidor resolver a busca de música num videoId.
-  tempoMaximoBuscarMs: 12000,
+  // O Render gratuito dorme após 15 min sem uso e demora ~30–60 s para
+  // acordar: a primeira busca acorda o servidor, mas pode estourar o
+  // tempo — por isso a busca tenta de novo uma vez (ver
+  // buscarVideoNoServidor) antes de desistir. Os testes encurtam.
+  tempoMaximoBuscarMs: 20000,
+  // Espera entre a 1ª tentativa da busca e a retentativa (dá tempo de o
+  // servidor terminar de acordar). Os testes encurtam.
+  esperaRetentativaBuscarMs: 1000,
   // Tempo máximo para o vídeo começar a tocar depois do play pedido:
   // passou disso sem tocar, o botão "Tocar" aparece sozinho.
   tempoMaximoPlayMs: 6000,
@@ -1065,9 +1072,11 @@ tocarBtn.addEventListener("click", () => {
   autoplayPendente = false;
   limparVigiaPlay();
   if (iframeEmbutido && videoAtual) {
-    // Sem a API do YouTube: recarrega o vídeo com som.
+    // Sem a API do YouTube: recarrega o vídeo com som. O iframe não
+    // confirma que começou a tocar, então o texto diz que está
+    // carregando, nunca "Tocando:".
     embutirVideoIframe(videoAtual.videoId, false);
-    definirStatusMusica(`Tocando: ${musicaAtual}`);
+    definirStatusMusica(`Carregando: ${musicaAtual}`);
     return;
   }
   if (!videoAtual) {
@@ -1175,22 +1184,41 @@ function tocarVideo() {
 }
 
 // Resolve a busca de música num videoId no servidor (rota /buscar).
-async function buscarVideoNoServidor(musica) {
-  const controle = new AbortController();
-  const tempoEsgotado = setTimeout(() => controle.abort(), zazaTeste.tempoMaximoBuscarMs);
-  try {
-    const response = await fetch(`${API_BASE}/buscar?musica=${encodeURIComponent(musica)}`, {
-      signal: controle.signal,
-    });
-    if (!response.ok) return null;
-    const data = await response.json();
-    return data && data.videoId ? data : null;
-  } catch (err) {
-    console.error(err);
-    return null;
-  } finally {
-    clearTimeout(tempoEsgotado);
+// O servidor gratuito dorme e a primeira chamada acorda ele, mas pode
+// estourar o tempo — por isso, numa falha passageira (tempo esgotado,
+// erro de rede ou 5xx), tenta DE NOVO uma vez, com uma espera curta
+// entre as tentativas, antes de desistir. 404 é "a música não existe":
+// não adianta tentar de novo, volta null na hora. O callback
+// aoRetentar (opcional) avisa quem chamou que vai tentar de novo — o
+// app usa para dizer que o servidor está acordando.
+async function buscarVideoNoServidor(musica, aoRetentar) {
+  for (let tentativa = 1; tentativa <= 2; tentativa++) {
+    const controle = new AbortController();
+    const tempoEsgotado = setTimeout(() => controle.abort(), zazaTeste.tempoMaximoBuscarMs);
+    try {
+      const response = await fetch(`${API_BASE}/buscar?musica=${encodeURIComponent(musica)}`, {
+        signal: controle.signal,
+      });
+      if (response.ok) {
+        const data = await response.json();
+        return data && data.videoId ? data : null;
+      }
+      // 404 = a música não existe: tentar de novo não muda nada.
+      if (response.status === 404) return null;
+      // Outro erro do servidor (5xx): pode ser o servidor acordando.
+      console.error("buscar falhou com status", response.status);
+    } catch (err) {
+      // Erro de rede ou tempo esgotado (servidor dormindo).
+      console.error(err);
+    } finally {
+      clearTimeout(tempoEsgotado);
+    }
+    if (tentativa === 1) {
+      aoRetentar?.();
+      await new Promise((r) => setTimeout(r, zazaTeste.esperaRetentativaBuscarMs));
+    }
   }
+  return null;
 }
 
 // Embute o vídeo direto pelo id num iframe simples. Se o tocador da
@@ -1215,7 +1243,9 @@ function usarIframeBusca(video) {
   // recarrega o vídeo com som.
   iframeEmbutido = true;
   embutirVideoIframe(video.videoId, true);
-  definirStatusMusica(`Tocando: ${musicaAtual} — toque em Tocar se não ouvir nada.`);
+  // Sem a API não dá para confirmar que está tocando: o texto diz que
+  // está carregando, nunca "Tocando:".
+  definirStatusMusica(`Carregando: ${musicaAtual} — toque em Tocar se não ouvir nada.`);
   mostrarBotaoTocar();
 }
 
@@ -1248,7 +1278,12 @@ async function tocarNoApp(musica) {
   // tocador (loadPlaylist com listType "search") foi descontinuada pelo
   // YouTube em 15/11/2020 e nunca carrega vídeo nenhum — era isso que
   // deixava o tocador preto e parado, com o texto "Tocando" mentindo.
-  const video = await buscarVideoNoServidor(musica);
+  // Se a 1ª tentativa falhar (servidor dormindo), a busca tenta de novo
+  // sozinha — o texto avisa que o servidor está acordando, sem fingir
+  // que já está tocando.
+  const video = await buscarVideoNoServidor(musica, () => {
+    definirStatusMusica("Acordando o servidor, tentando de novo...");
+  });
   if (minhaMusica !== idMusica) return;
   if (!video) {
     definirStatusMusica("Não encontrei essa música. Toque em Tocar para tentar de novo.");

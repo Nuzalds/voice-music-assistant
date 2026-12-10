@@ -30,6 +30,10 @@ describe("API do YouTube não carrega", () => {
       assert.match(playerEl.innerHTML, /embed\/AAAAAAAAAAA/);
       assert.match(playerEl.innerHTML, /mute=1/);
       assert.equal(tocarBtn.style.display, "block");
+      // Sem a API não dá para confirmar que está tocando: o texto diz
+      // que está carregando, nunca "Tocando:".
+      assert.match(tocandoAgora.innerText, /Carregando:/);
+      assert.doesNotMatch(tocandoAgora.innerText, /Tocando:/);
       assert.match(tocandoAgora.innerText, /toque em Tocar se não ouvir nada/);
     } finally {
       zazaTeste.tempoMaximoApiYouTubeMs = tempoAntes;
@@ -41,7 +45,10 @@ describe("API do YouTube não carrega", () => {
     assert.match(playerEl.innerHTML, /embed\/AAAAAAAAAAA/);
     assert.match(playerEl.innerHTML, /autoplay=1/);
     assert.doesNotMatch(playerEl.innerHTML, /mute=1/);
-    assert.match(tocandoAgora.innerText, /Tocando:/);
+    // Sem a API não dá para confirmar que começou a tocar: o texto diz
+    // que está carregando, nunca "Tocando:".
+    assert.match(tocandoAgora.innerText, /Carregando:/);
+    assert.doesNotMatch(tocandoAgora.innerText, /Tocando:/);
   });
 
   it("o Reset descarrega o iframe de fallback e esconde o tocador", async () => {

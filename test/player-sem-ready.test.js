@@ -40,6 +40,9 @@ describe("tocador que nunca fica pronto", () => {
     assert.match(playerEl.innerHTML, /embed\/AAAAAAAAAAA/);
     assert.match(playerEl.innerHTML, /autoplay=1/);
     assert.doesNotMatch(playerEl.innerHTML, /mute=1/);
-    assert.match(tocandoAgora.innerText, /Tocando:/);
+    // Sem a API não dá para confirmar que começou a tocar: o texto diz
+    // que está carregando, nunca "Tocando:".
+    assert.match(tocandoAgora.innerText, /Carregando:/);
+    assert.doesNotMatch(tocandoAgora.innerText, /Tocando:/);
   });
 });
