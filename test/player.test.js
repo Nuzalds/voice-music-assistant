@@ -12,6 +12,9 @@ import { montarStubs } from "./suporte.js";
 // O texto só diz "Tocando" quando o vídeo começa de verdade (estado 1);
 // se ele não começar, o botão "Tocar" aparece sozinho.
 let falharBusca = false;
+// Atraso da busca no servidor (ms): 0 por padrão; os testes do Reset
+// usam para simular uma busca ainda a caminho quando o Reset é apertado.
+let atrasarBuscaMs = 0;
 const videosPorMusica = {
   "música garota de ipanema": "AAAAAAAAAAA",
   "música despacito": "BBBBBBBBBBB",
@@ -21,7 +24,10 @@ const videosPorMusica = {
 };
 const { elementos, ytChamadas, chamadasFetch } = montarStubs({
   comYT: true,
-  respostaBuscar: (url) => {
+  respostaBuscar: async (url) => {
+    if (atrasarBuscaMs > 0) {
+      await new Promise((r) => setTimeout(r, atrasarBuscaMs));
+    }
     const musica = new URL(url).searchParams.get("musica") || "";
     if (falharBusca) {
       return { ok: false, status: 404, json: async () => ({ error: "nao_encontrado" }) };
@@ -35,6 +41,7 @@ const { zazaTeste } = await import("../app.js");
 
 const campo = elementos["entrada"];
 const enviarBtn = elementos["enviar-btn"];
+const resetBtn = elementos["reset-btn"];
 const playerContainer = elementos["player-container"];
 const tocarBtn = elementos["tocar-btn"];
 const tocandoAgora = elementos["tocando-agora"];
@@ -195,5 +202,49 @@ describe("tocador embutido", () => {
     assert.equal(tocarBtn.style.display, "block");
     assert.match(tocandoAgora.innerText, /Não consegui tocar esse vídeo/);
     assert.doesNotMatch(tocandoAgora.innerText, /Tocando:/);
+  });
+
+  it("o Reset para o vídeo da API e esconde o tocador", async () => {
+    const player = ytChamadas.players[0];
+    const stopsAntes = player.chamadas.filter((c) => c === "stopVideo").length;
+    resetBtn.click();
+    assert.ok(player.chamadas.filter((c) => c === "stopVideo").length > stopsAntes);
+    assert.equal(playerContainer.style.display, "none");
+    assert.equal(tocandoAgora.innerText, "");
+  });
+
+  it("o Reset invalida um pedido de música ainda a caminho", async () => {
+    // A busca no servidor ainda não respondeu quando o Reset é apertado:
+    // o vídeo não pode começar a tocar depois do Reset, invisível.
+    atrasarBuscaMs = 300;
+    try {
+      const player = ytChamadas.players[0];
+      const loadsAntes = cargasVideo(player).length;
+      campo.value = "tocar música água de beber";
+      enviarBtn.click();
+      await esperar(50);
+      resetBtn.click();
+      await esperar(500);
+      assert.equal(cargasVideo(player).length, loadsAntes);
+      assert.equal(playerContainer.style.display, "none");
+    } finally {
+      atrasarBuscaMs = 0;
+    }
+  });
+
+  it("o Reset cancela a retentativa de play pendente", async () => {
+    // O tocador pausou antes de tocar (estado 2 sem estado 1): a
+    // retentativa de play (400 ms) está agendada — o Reset invalida
+    // ela, senão o vídeo voltava a tocar invisível.
+    const player = ytChamadas.players[0];
+    campo.value = "tocar música água de beber";
+    enviarBtn.click();
+    await esperar();
+    player.simularEstado(2);
+    const playsAntes = quantosPlay(player);
+    resetBtn.click();
+    await esperar(600);
+    assert.equal(quantosPlay(player), playsAntes);
+    assert.equal(playerContainer.style.display, "none");
   });
 });

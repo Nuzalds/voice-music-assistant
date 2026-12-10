@@ -255,6 +255,9 @@ if (SpeechRecognition) {
 
 function ligarMicrofone() {
   prepararVoz();
+  // Toque no microfone é um gesto: desbloqueia a fala (ver
+  // desbloquearFala) para as respostas que chegam depois.
+  desbloquearFala();
   if (!recognition || ouvindo) return;
   textoBase = campo.value ? campo.value.trimEnd() + " " : "";
   transcricaoFinal = "";
@@ -372,6 +375,9 @@ let idFala = 0;
 let timeoutFala = null;
 let intervaloResumoVoz = null;
 let timeoutFimFala = null;
+// Timer da vigia de fala engolida (ver tentarFala): precisa morrer no
+// Reset e numa fala nova, como os outros timers de voz.
+let timeoutVigiaFala = null;
 
 export const zazaTeste = {
   // Tempo máximo de espera pela IA (o Render gratuito dorme e a primeira
@@ -412,9 +418,17 @@ function pararFalaAgora() {
     clearTimeout(timeoutFala);
     timeoutFala = null;
   }
+  if (timeoutVigiaFala !== null) {
+    clearTimeout(timeoutVigiaFala);
+    timeoutVigiaFala = null;
+  }
   pararResumoVoz();
   try {
     window.speechSynthesis?.cancel();
+    // Acorda a síntese de novo: no iOS, um cancel() pode deixar a
+    // síntese travada até um resume() — sem isso a próxima fala depois
+    // do Reset podia sair muda.
+    window.speechSynthesis?.resume?.();
   } catch {
     // Voz indisponível; nada a cancelar.
   }
@@ -435,6 +449,126 @@ if (window.speechSynthesis?.addEventListener) {
   window.speechSynthesis.addEventListener("voiceschanged", prepararVoz);
 }
 
+// Desbloqueio da fala dentro do gesto: no iOS/Safari, a síntese só
+// aceita falar depois de um speak() de verdade dentro de um toque da
+// usuária — só pré-carregar as vozes (getVoices) NÃO desbloqueia. A
+// resposta da IA chega por fetch, segundos depois do toque, fora do
+// gesto: sem desbloqueio, o speak() dela é ignorado em silêncio (foi
+// assim que a voz parou de falar no iPhone). Por isso, no clique em
+// Enviar (e no toque no microfone), dispara uma fala mínima e
+// silenciosa (só um espaço, volume 0): não se ouve nada, mas a
+// síntese passa a aceitar as falas de depois. Não usa falar() nem mexe
+// na geração: é só o desbloqueio, sem texto e sem timers.
+function desbloquearFala() {
+  const synth = window.speechSynthesis;
+  if (!synth || typeof synth.speak !== "function") return;
+  try {
+    const desbloqueio = new SpeechSynthesisUtterance(" ");
+    desbloqueio.volume = 0;
+    synth.speak(desbloqueio);
+  } catch {
+    // Voz indisponível; a fala só não sai em voz alta.
+  }
+}
+
+// Número máximo de tentativas de uma mesma fala: no iOS, um speak()
+// pode ser engolido em silêncio (sem onend e sem erro) — a vigia
+// confere pouco depois se a síntese está falando e, se não estiver,
+// tenta de novo. Sem ela, uma fala engolida ficava muda para sempre.
+const MAX_TENTATIVAS_FALA = 3;
+
+// Uma tentativa de falar o texto (cria uma fala nova a cada tentativa:
+// uma fala que falhou pode não ser reutilizável no iOS). A vigia
+// confere ~500 ms depois se a fala começou de verdade — se a síntese
+// não está falando nem com fala na fila e a fala não terminou, a fala
+// foi engolida e tenta de novo (até o máximo). O intervalo de retomada
+// é recriado a cada tentativa (o anterior morre junto, para não haver
+// dois intervalos vivos nem um intervalo velho matando o novo).
+function tentarFalar(textoFinal, minhaFala, aoTerminar, tentativa) {
+  if (minhaFala !== idFala) return;
+  const synth = window.speechSynthesis;
+  if (!synth) {
+    if (aoTerminar) aoTerminar();
+    return;
+  }
+  pararResumoVoz();
+  const utter = new SpeechSynthesisUtterance(textoFinal);
+  utter.lang = "pt-BR";
+  const vozes = typeof synth.getVoices === "function" ? synth.getVoices() : [];
+  const vozPtBr = vozes.find((v) => (v.lang || "").toLowerCase().startsWith("pt-br"));
+  if (vozPtBr) utter.voice = vozPtBr;
+  // Terminou de verdade (onend) ou desistiu (última tentativa com
+  // erro): só aí a fala acaba. Sem esse guarda, a vigia confundiria
+  // uma fala curta que já terminou com uma fala engolida e falaria
+  // duas vezes.
+  let terminou = false;
+  // Uma só reagenda a próxima tentativa: o erro e a vigia podem
+  // disparar juntos, e sem o guarda a fala tentaria duas vezes.
+  let reagendado = false;
+  const agendarNovaTentativa = () => {
+    if (reagendado || tentativa >= MAX_TENTATIVAS_FALA) return;
+    reagendado = true;
+    timeoutVigiaFala = setTimeout(() => {
+      timeoutVigiaFala = null;
+      tentarFalar(textoFinal, minhaFala, aoTerminar, tentativa + 1);
+    }, 300);
+  };
+  utter.onend = () => {
+    if (minhaFala !== idFala) return;
+    terminou = true;
+    pararResumoVoz();
+    if (aoTerminar) aoTerminar();
+  };
+  utter.onerror = () => {
+    if (minhaFala !== idFala) return;
+    // A fala falhou: tenta de novo, se ainda houver tentativa.
+    if (tentativa < MAX_TENTATIVAS_FALA) {
+      agendarNovaTentativa();
+      return;
+    }
+    terminou = true;
+    pararResumoVoz();
+    if (aoTerminar) aoTerminar();
+  };
+  // Retoma a fala se ela pausar sozinha no iOS — mas com prazo máximo
+  // (pelo tamanho do texto, entre 20 s e 2 min) e com uma checagem a
+  // cada 5 s: se a síntese não está mais falando nem pausada, acabou
+  // (cobre o onend que nunca dispara no iOS) e o intervalo morre.
+  const duracaoMaximaMs = Math.min(120000, Math.max(20000, textoFinal.length * 250));
+  intervaloResumoVoz = setInterval(() => {
+    if (minhaFala !== idFala) {
+      pararResumoVoz();
+      return;
+    }
+    if (!synth.speaking && !synth.paused) {
+      pararResumoVoz();
+      return;
+    }
+    if (synth.paused) synth.resume();
+  }, 5000);
+  timeoutFimFala = setTimeout(pararResumoVoz, duracaoMaximaMs);
+  try {
+    synth.resume();
+  } catch {
+    // Sem resume, a fala segue do mesmo jeito.
+  }
+  synth.speak(utter);
+  // Vigia da fala engolida: ~500 ms depois, se a síntese não está
+  // falando nem com fala na fila e a fala não terminou, o speak() foi
+  // ignorado em silêncio — tenta de novo.
+  timeoutVigiaFala = setTimeout(() => {
+    timeoutVigiaFala = null;
+    if (minhaFala !== idFala || terminou) return;
+    if (synth.speaking || synth.pending) return;
+    agendarNovaTentativa();
+  }, 500);
+  setTimeout(() => {
+    // Só retoma se ainda estiver falando e pausada: depois do fim
+    // (onend), speaking é falso e nada deve recomeçar sozinho.
+    if (minhaFala === idFala && synth.speaking && synth.paused) synth.resume();
+  }, 250);
+}
+
 function falar(texto, aoTerminar) {
   // A voz só lê palavras limpas: nunca símbolos, markdown ou código. Se
   // não sobrar nada depois da limpeza, fala a frase de fallback.
@@ -448,55 +582,45 @@ function falar(texto, aoTerminar) {
     clearTimeout(timeoutFala);
     timeoutFala = null;
   }
+  if (timeoutVigiaFala !== null) {
+    clearTimeout(timeoutVigiaFala);
+    timeoutVigiaFala = null;
+  }
   if (!synth) {
     // Sem voz no navegador, a resposta fica só no texto — mas a esfera
     // volta ao estado parada (antes ficava presa em "respondendo").
     if (aoTerminar) aoTerminar();
     return;
   }
-  const utter = new SpeechSynthesisUtterance(textoFinal);
-  utter.lang = "pt-BR";
-  const vozes = typeof synth.getVoices === "function" ? synth.getVoices() : [];
-  const vozPtBr = vozes.find((v) => (v.lang || "").toLowerCase().startsWith("pt-br"));
-  if (vozPtBr) utter.voice = vozPtBr;
-  utter.onend = () => {
-    if (minhaFala !== idFala) return;
-    pararResumoVoz();
-    if (aoTerminar) aoTerminar();
-  };
-  utter.onerror = () => {
-    if (minhaFala !== idFala) return;
-    pararResumoVoz();
-    if (aoTerminar) aoTerminar();
-  };
-  synth.cancel();
+  // Se a síntese está falando ou com fala na fila, cancela antes da
+  // nova — sem isso as respostas se juntavam. Se está parada, NÃO
+  // cancela: no iOS, um cancel() sem nada falando quebra a próxima
+  // fala (o speak() seguinte é ignorado em silêncio). Depois do
+  // cancel(), um resume() acorda a síntese de novo.
+  let cancelou = false;
+  try {
+    if (synth.speaking || synth.pending) {
+      synth.cancel();
+      cancelou = true;
+    }
+  } catch {
+    // Voz indisponível; a fala só não sai em voz alta.
+  }
+  if (cancelou) {
+    try {
+      synth.resume();
+    } catch {
+      // Sem resume, a fala segue do mesmo jeito.
+    }
+  }
+  // A fala sai ~100 ms depois do cancel() (quando houve cancelamento):
+  // falar no mesmo instante descarta a fala nova no iOS. Sem
+  // cancelamento, sai na hora.
   timeoutFala = setTimeout(() => {
     timeoutFala = null;
     if (minhaFala !== idFala) return;
-    // Retoma a fala se ela pausar sozinha no iOS — mas com prazo máximo
-    // (pelo tamanho do texto, entre 20 s e 2 min) e com uma checagem a
-    // cada 5 s: se a síntese não está mais falando nem pausada, acabou
-    // (cobre o onend que nunca dispara no iOS) e o intervalo morre.
-    const duracaoMaximaMs = Math.min(120000, Math.max(20000, textoFinal.length * 250));
-    intervaloResumoVoz = setInterval(() => {
-      if (minhaFala !== idFala) {
-        pararResumoVoz();
-        return;
-      }
-      if (!synth.speaking && !synth.paused) {
-        pararResumoVoz();
-        return;
-      }
-      if (synth.paused) synth.resume();
-    }, 5000);
-    timeoutFimFala = setTimeout(pararResumoVoz, duracaoMaximaMs);
-    synth.speak(utter);
-    setTimeout(() => {
-      // Só retoma se ainda estiver falando e pausada: depois do fim
-      // (onend), speaking é falso e nada deve recomeçar sozinho.
-      if (minhaFala === idFala && synth.speaking && synth.paused) synth.resume();
-    }, 250);
-  }, 100);
+    tentarFalar(textoFinal, minhaFala, aoTerminar, 1);
+  }, cancelou ? 100 : 0);
 }
 
 // Endereço da API: em localhost usa o servidor local; na demo (GitHub Pages)
@@ -889,7 +1013,13 @@ function aoMudarEstadoPlayer(evento) {
     }
     tentativasAutoplay += 1;
     if (tentativasAutoplay <= MAX_TENTATIVAS_AUTOPLAY) {
+      // A retentativa só vale para este pedido: se o Reset (ou outra
+      // música) chegar antes dos 400 ms, ela não pode tocar o vídeo
+      // depois — era um dos caminhos que deixavam o vídeo tocando
+      // invisível depois do Reset.
+      const minhaMusica = idMusica;
       setTimeout(() => {
+        if (minhaMusica !== idMusica) return;
         tentarTocar();
         confirmarSom();
       }, 400);
@@ -1210,6 +1340,10 @@ async function perguntarEsfera(pergunta) {
 // Campo único: decide para onde vai o texto — música, conta ou pergunta.
 function enviar() {
   prepararVoz();
+  // Clique em Enviar é um gesto: desbloqueia a fala (ver
+  // desbloquearFala) para as respostas que chegam por fetch, fora do
+  // gesto — sem isso o iOS ignora o speak() em silêncio.
+  desbloquearFala();
   const texto = campo.value.trim();
   if (!texto) {
     output.innerText = "Digite ou fale alguma coisa no campo.";
@@ -1258,8 +1392,11 @@ resetBtn.addEventListener("click", () => {
   if (controlePergunta) controlePergunta.abort();
   limparVigiaSom();
   limparVigiaPlay();
+  // Invalida pedidos de música a caminho (busca no servidor, espera
+  // pelo tocador pronto, retentativa de play): sem isso, um vídeo
+  // pedido antes do Reset começava a tocar depois dele, invisível.
+  idMusica++;
   videoAtual = null;
-  iframeEmbutido = false;
   autoplayPendente = false;
   somConfirmado = false;
   tocadorTocando = false;
@@ -1279,6 +1416,38 @@ resetBtn.addEventListener("click", () => {
   } catch {
     // Nenhum vídeo tocando; nada a parar.
   }
+  // O stopVideo() só alcança o tocador da API: o iframe de fallback
+  // (ver descarregarIframeFallback) é descarregado à parte — esconder
+  // o container não para o áudio dele. Só depois de descarregar é que
+  // o marcador do fallback é zerado (o helper depende dele).
+  descarregarIframeFallback();
+  iframeEmbutido = false;
   playerContainer.style.display = "none";
   tocandoAgora.innerText = "";
 });
+
+// Descarrega o iframe de fallback (o vídeo embutido direto, sem a API
+// do YouTube): esconder o container com display:none NÃO para o áudio
+// dele — o iframe continua tocando invisível — e o stopVideo() da API
+// não alcança esse iframe (o endereço dele foi trocado direto, sem
+// enablejsapi). Por isso o Reset descarrega o vídeo: se a API criou o
+// iframe, troca o endereço por about:blank (o elemento fica, e o
+// próximo pedido recria o tocador nele); se é um iframe simples dentro
+// do div, remove por inteiro. O tocador da API fica dessincronizado
+// do iframe descarregado, então o próximo pedido o recria do zero.
+function descarregarIframeFallback() {
+  if (!iframeEmbutido) return;
+  const alvo = document.getElementById("player");
+  if (alvo && alvo.tagName === "IFRAME") {
+    try {
+      alvo.src = "about:blank";
+    } catch {
+      // Sem acesso ao iframe; o áudio pode continuar — o container
+      // escondido é o último recurso.
+    }
+  } else if (playerEl) {
+    playerEl.innerHTML = "";
+  }
+  tocadorYT = null;
+  tocadorPronto = false;
+}

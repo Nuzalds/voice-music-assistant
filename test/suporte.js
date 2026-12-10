@@ -143,6 +143,13 @@ export function montarStubs({ comYT = false, respostaIA = "resposta de teste", r
     speaking: false,
     terminarAutomatico: true,
     falas: [],
+    // Falas de desbloqueio (só um espaço, volume 0): liberam a síntese
+    // dentro do gesto, não são falas de verdade — contam à parte.
+    desbloqueios: 0,
+    // Quando ligado, o próximo speak() é engolido em silêncio (não
+    // entra na fila, não fala e não dispara onend nem onerror) — simula
+    // o iOS ignorando o speak(); o flag se desliga sozinho.
+    engolirFala: false,
     cancels: 0,
     resumes: 0,
     getVoices() {
@@ -154,6 +161,19 @@ export function montarStubs({ comYT = false, respostaIA = "resposta de teste", r
       this.paused = false;
     },
     speak(utter) {
+      // Fala de desbloqueio (só um espaço, volume 0): libera a síntese
+      // dentro do gesto, não é uma fala de verdade — conta à parte e
+      // não mexe em speaking nem dispara onend.
+      if (!utter.text || !utter.text.trim()) {
+        this.desbloqueios += 1;
+        return;
+      }
+      // Fala engolida (simula o iOS ignorando o speak() em silêncio):
+      // não entra na fila, não fala e não dispara onend nem onerror.
+      if (this.engolirFala) {
+        this.engolirFala = false;
+        return;
+      }
       this.falas.push(utter);
       this.speaking = true;
       this.paused = false;
