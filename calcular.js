@@ -12,7 +12,10 @@ export function calcular(texto) {
       .replace(/(\d)\s*\+\s*(?=\d)/g, "$1 mais ")
       .replace(/(\d)\s*-\s*(?=\d)/g, "$1 menos ")
       .replace(/(\d)\s*[x×*]\s*(?=\d)/g, "$1 vezes ")
-      .replace(/(\d)\s*[\/÷]\s*(?=\d)/g, "$1 dividir ");
+      .replace(/(\d)\s*[\/÷]\s*(?=\d)/g, "$1 dividir ")
+      // Decimal com vírgula (pt-BR): "2,5" vira "2.5" antes de extrair
+      // os números, senão "2,5 + 2,5" seria lido como 2, 5, 2, 5 (= 14).
+      .replace(/(\d),(\d)/g, "$1.$2");
 
     let numeros = (normalizado.match(/\d+(\.\d+)?/g) || []).map(Number);
     if (numeros.length === 0) return "Não consegui calcular.";

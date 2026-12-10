@@ -15,6 +15,18 @@ describe("calcular", () => {
     assert.equal(calcular("somar 2.5 mais 1.5"), "O resultado é 4");
   });
 
+  it("soma decimais com vírgula (pt-BR)", () => {
+    assert.equal(calcular("somar 2,5 mais 2,5"), "O resultado é 5");
+  });
+
+  it("soma com símbolo '+' e vírgula", () => {
+    assert.equal(calcular("2,5 + 2,5"), "O resultado é 5");
+  });
+
+  it("multiplica decimal com vírgula", () => {
+    assert.equal(calcular("3,5 vezes 2"), "O resultado é 7");
+  });
+
   it("subtrai dois números", () => {
     assert.equal(calcular("10 menos 4"), "O resultado é 6");
   });
