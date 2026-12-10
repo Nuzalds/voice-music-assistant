@@ -5,7 +5,7 @@ import dotenv from "dotenv";
 import OpenAI from "openai";
 import path from "path";
 import { fileURLToPath } from "url";
-import { consultarGemini, provedorIA, INSTRUCAO_RESPOSTA, FRASE_FALLBACK } from "./ia.js";
+import { consultarGemini, provedorIA, instrucaoResposta, FRASE_FALLBACK } from "./ia.js";
 import { buscarVideo } from "./buscar.js";
 
 dotenv.config();
@@ -52,7 +52,7 @@ app.get("/ai", async (req, res) => {
       const response = await obterClienteOpenAI().chat.completions.create({
         model: "gpt-4o-mini",
         messages: [
-          { role: "system", content: INSTRUCAO_RESPOSTA },
+          { role: "system", content: instrucaoResposta() },
           { role: "user", content: question },
         ],
       });

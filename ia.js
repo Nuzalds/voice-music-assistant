@@ -12,6 +12,26 @@
 export const INSTRUCAO_RESPOSTA =
   "Responda sempre em português, em texto simples e curto, sem usar markdown, asteriscos, crases, cerquilha, colchetes, chaves, barras, links ou blocos de código. Use só palavras e pontuação comum.";
 
+// Instrução completa enviada ao modelo: as regras de texto simples MAIS
+// a data de hoje por extenso. Sem a data, a IA só recebe a pergunta e
+// responde perguntas de data ("que ano estamos?", "que dia é hoje?")
+// com o conhecimento do treino dela, que para na casa de 2024 — a Zaza
+// dizia que estávamos em 2024. A data é calculada no momento da
+// pergunta (parâmetro `data` existe para os testes passarem uma data
+// fixa) e formatada em pt-BR no fuso de São Paulo, ex.: "Hoje é
+// quarta-feira, 9 de dezembro de 2026." A frase da data usa só
+// palavras, vírgula, ponto e números — nada que a voz não possa ler.
+export function instrucaoResposta(data = new Date()) {
+  const hoje = data.toLocaleDateString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  return `${INSTRUCAO_RESPOSTA} Hoje é ${hoje}. Para perguntas sobre a data de hoje, o ano atual ou fatos atuais, use esta data como referência, e não o seu conhecimento de treino.`;
+}
+
 // Frase que a Zaza FALA (em voz alta, além de mostrar o texto) quando não
 // entende a pergunta ou a IA não devolve resposta — nunca silêncio e nunca
 // a mensagem genérica de erro.
@@ -83,7 +103,8 @@ async function perguntarAoModelo(modelo, pergunta, chave, fetchImpl, tempoLimite
       body: JSON.stringify({
         // A instrução de resposta simples vai como systemInstruction, sem
         // mudar o conteúdo da pergunta (os testes conferem o corpo).
-        systemInstruction: { parts: [{ text: INSTRUCAO_RESPOSTA }] },
+        // A data de hoje é calculada aqui, no momento da pergunta.
+        systemInstruction: { parts: [{ text: instrucaoResposta() }] },
         contents: [{ parts: [{ text: pergunta }] }],
       }),
     });

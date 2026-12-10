@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { consultarGemini, provedorIA, GEMINI_MODEL, GEMINI_MODELO_RESERVA, GEMINI_MODELOS, TEMPO_LIMITE_MODELO_MS, FRASE_FALLBACK } from "../ia.js";
+import { consultarGemini, provedorIA, GEMINI_MODEL, GEMINI_MODELO_RESERVA, GEMINI_MODELOS, TEMPO_LIMITE_MODELO_MS, FRASE_FALLBACK, INSTRUCAO_RESPOSTA, instrucaoResposta } from "../ia.js";
 
 // Chave falsa, só para os testes — nunca uma chave real.
 const CHAVE_FALSA = "chave-falsa-de-teste";
@@ -14,6 +14,41 @@ function respostaGemini(texto) {
     }),
   };
 }
+
+describe("instrucaoResposta", () => {
+  // 09/12/2026 é quarta-feira — fato do calendário, não do código.
+  const DATA_FIXA = new Date("2026-12-09T15:00:00-03:00");
+
+  it("inclui a data de hoje por extenso em português", () => {
+    const texto = instrucaoResposta(DATA_FIXA);
+    assert.match(texto, /Hoje é quarta-feira, 9 de dezembro de 2026\./);
+  });
+
+  it("sem argumento usa a data de hoje, no ano atual e com mês em português", () => {
+    const texto = instrucaoResposta();
+    const meses = [
+      "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+      "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+    ];
+    assert.match(texto, /Hoje é /);
+    assert.ok(texto.includes(String(new Date().getFullYear())));
+    assert.ok(meses.some((mes) => texto.includes(mes)));
+  });
+
+  it("mantém as regras de texto simples (a voz nunca lê símbolos)", () => {
+    const texto = instrucaoResposta(DATA_FIXA);
+    assert.match(texto, /texto simples/);
+    assert.match(texto, /sem usar markdown/);
+    assert.match(texto, /não o seu conhecimento de treino/);
+    // A frase da data só pode ter palavras, vírgula, ponto e números:
+    // nenhum símbolo que a voz tentaria ler em voz alta.
+    assert.ok(!/[*`#[\]{}\\/<>|\\_~]/.test(texto));
+  });
+
+  it("começa com a instrução base de texto simples", () => {
+    assert.ok(instrucaoResposta(DATA_FIXA).startsWith(INSTRUCAO_RESPOSTA));
+  });
+});
 
 describe("provedorIA", () => {
   it("escolhe o Gemini quando a chave dele existe", () => {
@@ -48,6 +83,10 @@ describe("consultarGemini", () => {
     // mudar a pergunta — a voz nunca pode ler símbolos ou código.
     assert.match(corpo.systemInstruction.parts[0].text, /texto simples/);
     assert.match(corpo.systemInstruction.parts[0].text, /sem usar markdown/);
+    // A instrução leva a data de hoje: sem ela, a IA responde perguntas
+    // de data com o treino dela e diz que estamos em 2024.
+    assert.match(corpo.systemInstruction.parts[0].text, /Hoje é /);
+    assert.ok(corpo.systemInstruction.parts[0].text.includes(String(new Date().getFullYear())));
   });
 
   it("junta as partes da resposta quando vem mais de uma", async () => {
